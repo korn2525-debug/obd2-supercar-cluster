@@ -1,0 +1,10 @@
+# Android / Gradle local artifacts
+android-app/.gradle/
+android-app/local.properties
+android-app/**/build/
+*.apk
+*.aab
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
