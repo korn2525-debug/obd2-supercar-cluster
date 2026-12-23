@@ -15,12 +15,14 @@ import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -50,6 +52,18 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private var locationManager: LocationManager? = null
     private var gpsRequested = false
     private var gpsListening = false
+    private var swcEnabled = true
+
+    @Volatile private var latestSpeed = 0
+    @Volatile private var latestRpm = 850
+    @Volatile private var latestEct = 86
+    @Volatile private var latestVolt = 13.8
+    @Volatile private var latestTurnLeft = false
+    @Volatile private var latestTurnRight = false
+    @Volatile private var speedCalPct = 0.0
+    @Volatile private var gearMode = "cvt"
+    @Volatile private var ectPreWarn = 95
+    @Volatile private var ectAlert = 100
 
     @Volatile
     private var ttsReady = false
@@ -122,6 +136,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     override fun onDestroy() {
         stopGpsUpdates()
+        stopService(Intent(this, OverlayHudService::class.java))
         abandonAudioDuck()
         tts?.stop()
         tts?.shutdown()
@@ -236,7 +251,49 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         return arr.toString()
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (swcEnabled) {
+            val mapped = when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_F2 -> "nextView"
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_F1 -> "prevView"
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_F3 -> "speakStatus"
+                KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_F4 -> "toggleNight"
+                else -> null
+            }
+            if (mapped != null) {
+                evalJs("window.OBD2Cluster && window.OBD2Cluster.onHardwareKey(${JSONObject.quote(mapped)})")
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onTelemetry(data: JSONObject) {
+        if (data.has("speed")) latestSpeed = kotlin.math.max(0, kotlin.math.round(data.optDouble("speed", latestSpeed.toDouble()) * (1.0 + speedCalPct / 100.0)).toInt())
+        if (data.has("rpm")) latestRpm = kotlin.math.round(data.optDouble("rpm", latestRpm.toDouble())).toInt()
+        if (data.has("ect")) latestEct = kotlin.math.round(data.optDouble("ect", latestEct.toDouble())).toInt()
+        if (data.has("volt")) latestVolt = data.optDouble("volt", latestVolt)
+        if (data.has("turnLeft")) latestTurnLeft = data.optBoolean("turnLeft", false)
+        if (data.has("turnRight")) latestTurnRight = data.optBoolean("turnRight", false)
+        val hazard = data.optBoolean("hazard", false)
+        val tL = latestTurnLeft || hazard
+        val tR = latestTurnRight || hazard
+        val gearTxt = when {
+            latestSpeed == 0 -> "GEAR P"
+            gearMode == "cvt" -> "GEAR D"
+            latestSpeed < 35 -> "GEAR 1"
+            latestSpeed < 70 -> "GEAR 2"
+            latestSpeed < 115 -> "GEAR 3"
+            latestSpeed < 165 -> "GEAR 4"
+            else -> "GEAR 5"
+        }
+        val ectStage = when {
+            latestEct >= ectAlert -> "critical"
+            latestEct >= ectPreWarn -> "prewarn"
+            latestEct < 70 -> "cold"
+            else -> "normal"
+        }
+        OverlayHudService.activeInstance?.updateTelemetry(latestSpeed, gearTxt, latestRpm, latestEct, ectStage, latestVolt, tL, tR)
         evalJs("window.OBD2Cluster && window.OBD2Cluster.onTelemetry($data)")
     }
 
@@ -250,6 +307,14 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     override fun onCanFrames(frames: JSONArray) {
         evalJs("window.OBD2Cluster && window.OBD2Cluster.onCanFrames($frames)")
+    }
+
+    override fun onVehicleInfo(info: JSONObject) {
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onVehicleInfo($info)")
+    }
+
+    override fun onFreezeFrame(info: JSONObject) {
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onFreezeFrame($info)")
     }
 
     private fun requestAudioDuck() {
@@ -453,6 +518,107 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         @JavascriptInterface
         fun installLatestOta() {
             otaUpdater.downloadAndInstall()
+        }
+
+        @JavascriptInterface
+        fun setPollingMode(mode: String) {
+            elmClient.setPollingMode(mode)
+        }
+
+        @JavascriptInterface
+        fun requestVin() {
+            elmClient.requestVin()
+        }
+
+        @JavascriptInterface
+        fun requestFreezeFrame() {
+            elmClient.requestFreezeFrame()
+        }
+
+        @JavascriptInterface
+        fun setCanMapConfig(jsonStr: String) {
+            elmClient.setCanMapConfig(jsonStr)
+        }
+
+        @JavascriptInterface
+        fun setSwcEnabled(enabled: Boolean) {
+            swcEnabled = enabled
+        }
+
+        @JavascriptInterface
+        fun setDisplayThresholds(calPct: Double, gMode: String, preWarn: Int, alert: Int) {
+            speedCalPct = calPct
+            gearMode = if (gMode == "mt") "mt" else "cvt"
+            ectPreWarn = preWarn
+            ectAlert = alert
+        }
+
+        @JavascriptInterface
+        fun setBootAutoLaunch(enabled: Boolean) {
+            getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(BootReceiver.KEY_BOOT_AUTO_LAUNCH, enabled)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun hasOverlayPermission(): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(this@MainActivity)
+            } else true
+        }
+
+        @JavascriptInterface
+        fun requestOverlayPermission() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun startFloatingOverlay(minimizeToBg: Boolean) {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    requestOverlayPermission()
+                    return@runOnUiThread
+                }
+                startService(Intent(this@MainActivity, OverlayHudService::class.java))
+                if (minimizeToBg) {
+                    moveTaskToBack(true)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopFloatingOverlay() {
+            runOnUiThread {
+                stopService(Intent(this@MainActivity, OverlayHudService::class.java))
+            }
+        }
+
+        @JavascriptInterface
+        fun openSplitMaps() {
+            runOnUiThread {
+                try {
+                    val i = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                        }
+                    }
+                    startActivity(i)
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

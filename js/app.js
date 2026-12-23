@@ -1,6 +1,9 @@
 (function () {
   const C = window.ClusterApp;
-  const { settings, telemetry, peaks, clamp, damp, saveJson, getNearestService, formatDriveTime, estimateFuelLph } = C;
+  const {
+    settings, telemetry, peaks, tripHistory, eventLog, crankInfo,
+    clamp, damp, saveJson, getNearestService, formatDriveTime, estimateFuelLph
+  } = C;
 
   const dom = {
     clusterHousing: document.getElementById("clusterHousing"),
@@ -26,6 +29,7 @@
     viewDials: document.getElementById("viewDials"),
     viewTrack: document.getElementById("viewTrack"),
     viewGraph: document.getElementById("viewGraph"),
+    viewStealth: document.getElementById("viewStealth"),
     trackShiftLeds: document.getElementById("trackShiftLeds"),
     trkGear: document.getElementById("trkGear"),
     trkSpeed: document.getElementById("trkSpeed"),
@@ -36,12 +40,20 @@
     trkLoad: document.getElementById("trkLoad"),
     trkTps: document.getElementById("trkTps"),
     trkFuel: document.getElementById("trkFuel"),
+    trkTrim: document.getElementById("trkTrim"),
     trkShiftInfo: document.getElementById("trkShiftInfo"),
     diagCanvas: document.getElementById("diagCanvas"),
     gStatRpm: document.getElementById("gStatRpm"),
     gStatEct: document.getElementById("gStatEct"),
     gStatVolt: document.getElementById("gStatVolt"),
     gStatLoad: document.getElementById("gStatLoad"),
+    gStatTrim: document.getElementById("gStatTrim"),
+    stlGear: document.getElementById("stlGear"),
+    stlSpeed: document.getElementById("stlSpeed"),
+    stlRpm: document.getElementById("stlRpm"),
+    stlEct: document.getElementById("stlEct"),
+    stlVolt: document.getElementById("stlVolt"),
+    stlTrim: document.getElementById("stlTrim"),
     gpsSpeedTag: document.getElementById("gpsSpeedTag"),
     btnNight: document.getElementById("btnNight"),
     btnSound: document.getElementById("btnSound"),
@@ -90,6 +102,8 @@
     btnObdWs: document.getElementById("btnObdWs"),
     setObdAutoConnect: document.getElementById("setObdAutoConnect"),
     btnReadDtc: document.getElementById("btnReadDtc"),
+    btnFreezeFrame: document.getElementById("btnFreezeFrame"),
+    btnReadVin: document.getElementById("btnReadVin"),
     btnClearDtc: document.getElementById("btnClearDtc"),
     btnObdDisconnect: document.getElementById("btnObdDisconnect"),
     obdDtcBox: document.getElementById("obdDtcBox"),
@@ -99,6 +113,16 @@
     btnClearSniff: document.getElementById("btnClearSniff"),
     btnSaveSniff: document.getElementById("btnSaveSniff"),
     canSnifferBox: document.getElementById("canSnifferBox"),
+    canMapEnabled: document.getElementById("canMapEnabled"),
+    canTurnId: document.getElementById("canTurnId"),
+    canTurnByte: document.getElementById("canTurnByte"),
+    canLeftMask: document.getElementById("canLeftMask"),
+    canRightMask: document.getElementById("canRightMask"),
+    canGearId: document.getElementById("canGearId"),
+    canGearByte: document.getElementById("canGearByte"),
+    btnSaveCanMap: document.getElementById("btnSaveCanMap"),
+    btnTestCanMap: document.getElementById("btnTestCanMap"),
+    canMapStatus: document.getElementById("canMapStatus"),
     tabTripA: document.getElementById("tabTripA"),
     tabTripB: document.getElementById("tabTripB"),
     btnResetTrip: document.getElementById("btnResetTrip"),
@@ -163,19 +187,39 @@
     setEctAlert: document.getElementById("setEctAlert"),
     setSpeedLimit: document.getElementById("setSpeedLimit"),
     setVoltAlert: document.getElementById("setVoltAlert"),
+    setNightDimPct: document.getElementById("setNightDimPct"),
+    lblNightDimPct: document.getElementById("lblNightDimPct"),
     setAutoNight: document.getElementById("setAutoNight"),
+    setUseSystemOverlay: document.getElementById("setUseSystemOverlay"),
     setEngineCc: document.getElementById("setEngineCc"),
     setFuelUnit: document.getElementById("setFuelUnit"),
     setSpeedCalPct: document.getElementById("setSpeedCalPct"),
     setOdoKm: document.getElementById("setOdoKm"),
+    setPollingMode: document.getElementById("setPollingMode"),
+    btnSplitMaps: document.getElementById("btnSplitMaps"),
     setUseGpsCompare: document.getElementById("setUseGpsCompare"),
+    setBootAutoLaunch: document.getElementById("setBootAutoLaunch"),
     multiSvcList: document.getElementById("multiSvcList"),
     setVoiceMode: document.getElementById("setVoiceMode"),
     setParkDelaySec: document.getElementById("setParkDelaySec"),
     setWarmupReady: document.getElementById("setWarmupReady"),
     setAudioDuck: document.getElementById("setAudioDuck"),
+    setAutoIgnitionOff: document.getElementById("setAutoIgnitionOff"),
+    setSwipeSwitch: document.getElementById("setSwipeSwitch"),
+    setSwcEnabled: document.getElementById("setSwcEnabled"),
     setPersistPeak: document.getElementById("setPersistPeak"),
     setDemoBeep: document.getElementById("setDemoBeep"),
+    crankBadge: document.getElementById("crankBadge"),
+    crankMinVal: document.getElementById("crankMinVal"),
+    setCrankingAlertV: document.getElementById("setCrankingAlertV"),
+    btnSimCrank: document.getElementById("btnSimCrank"),
+    valVin: document.getElementById("valVin"),
+    valDiagTrim: document.getElementById("valDiagTrim"),
+    tripHistoryList: document.getElementById("tripHistoryList"),
+    btnExportHistoryCsv: document.getElementById("btnExportHistoryCsv"),
+    btnClearHistory: document.getElementById("btnClearHistory"),
+    eventLogList: document.getElementById("eventLogList"),
+    btnClearEvents: document.getElementById("btnClearEvents"),
     btnCheckOta: document.getElementById("btnCheckOta"),
     btnInstallOta: document.getElementById("btnInstallOta"),
     otaStatusMain: document.getElementById("otaStatusMain"),
@@ -246,23 +290,36 @@
     document.querySelectorAll(".swatch").forEach(b => b.classList.toggle("active", b.dataset.preset === settings.ambient));
   }
 
-  function applyDriveMode(mode) {
+  const VIEW_ORDER = ["dials", "track", "graph", "stealth"];
+
+  function applyDriveMode(mode, notifyToast = false) {
     if (mode === "mini") {
       document.body.classList.remove("clean-mode");
       document.body.classList.add("mini-mode");
-      if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.enterPipMode === "function") {
-        try { window.AndroidOBD.enterPipMode(); } catch {}
+      if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+        try {
+          if (settings.useSystemOverlay && typeof window.AndroidOBD.startFloatingOverlay === "function") {
+            window.AndroidOBD.startFloatingOverlay(true);
+          } else if (typeof window.AndroidOBD.enterPipMode === "function") {
+            window.AndroidOBD.enterPipMode();
+          }
+        } catch {}
       }
       return;
     }
     document.body.classList.remove("mini-mode");
-    settings.driveMode = (mode === "track" || mode === "graph") ? mode : "dials";
+    if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.stopFloatingOverlay === "function") {
+      try { window.AndroidOBD.stopFloatingOverlay(); } catch {}
+    }
+    settings.driveMode = VIEW_ORDER.includes(mode) ? mode : "dials";
     dom.viewDials.classList.toggle("active", settings.driveMode === "dials");
     dom.viewTrack.classList.toggle("active", settings.driveMode === "track");
     dom.viewGraph.classList.toggle("active", settings.driveMode === "graph");
+    dom.viewStealth.classList.toggle("active", settings.driveMode === "stealth");
     dom.driveModePills.querySelectorAll(".mode-pill[data-view]").forEach(b => {
       b.classList.toggle("active", b.dataset.view === settings.driveMode);
     });
+    if (notifyToast) showToastMessage(`โหมดหน้าปัด: ${settings.driveMode.toUpperCase()}`);
   }
 
   function isNightTimeNow() {
@@ -285,6 +342,7 @@
   setInterval(evaluateAutoNight, 30000);
 
   function applySettingsUI() {
+    document.documentElement.style.setProperty("--night-bright", (settings.nightDimPct / 100).toFixed(2));
     dom.clusterHousing.classList.toggle("night-mode", settings.night);
     dom.btnNight.textContent = (settings.night ? "🌙 กลางคืน: เปิด" : "🌙 กลางคืน: ปิด") + (settings.autoNight ? " (อัตโนมัติ)" : "");
     dom.btnNight.className = "btn " + (settings.night ? "btn-active-night" : "btn-dark");
@@ -294,15 +352,30 @@
     dom.bootTitleText.textContent = settings.bootTitle.toUpperCase();
     dom.tabTripA.classList.toggle("active", telemetry.activeTrip === "A");
     dom.tabTripB.classList.toggle("active", telemetry.activeTrip === "B");
+    if (telemetry.vin) dom.valVin.textContent = `VIN: ${telemetry.vin}`;
+    if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+      try {
+        if (typeof window.AndroidOBD.setDisplayThresholds === "function") {
+          window.AndroidOBD.setDisplayThresholds(settings.speedCalPct, settings.gearMode, settings.ectPreWarn, settings.ectAlert);
+        }
+        if (typeof window.AndroidOBD.setSwcEnabled === "function") {
+          window.AndroidOBD.setSwcEnabled(settings.swcEnabled);
+        }
+      } catch {}
+    }
     applyDriveMode(settings.driveMode);
   }
 
   const target = { rpm: 850, speed: 0, ect: 86, volt: 13.8, load: 22, tps: 15 };
   const curr = { rpm: 0, speed: 0, ect: 40, volt: 13.8, load: 0, tps: 0 };
+  const fuelTrim = { stft: 0, ltft: 0, mapKpa: 32 };
   let isAuto = true, isLiveObd = false, isSweeping = false, isBooting = true, resumeAutoAfterBoot = true, tick = 0;
   let preSweepTarget = null;
   let lastFrameMs = performance.now(), saveAccumSec = 0;
   let lastHotBeep = -99999, lastVoltBeep = -99999, lastSpeedBeep = -99999;
+  let ignitionOffHoldSec = 0;
+  const lastEventAt = {};
+  const crankMonitor = { activeDip: false, minVolt: 99, stabilizeSec: 0, simActive: false, simTimer: null };
 
   const accel0100 = { id: "0100", startSpeed: 3, resetBelow: 1, targetSpeed: 100, rearmBelow: 1, state: "ready", startMs: 0, canRearm: false, beepFreq: 1200, elVal: dom.timer0100, elBadge: dom.timerBadge };
   const accel80120 = { id: "80120", startSpeed: 80, resetBelow: 75, targetSpeed: 120, rearmBelow: 75, state: "ready", startMs: 0, canRearm: false, beepFreq: 1350, elVal: dom.timer80120, elBadge: dom.ovtBadge };
@@ -376,6 +449,7 @@
     stationarySec: 0,
     parkShownForTrip: false,
     shutdownShown: false,
+    tripRecordedThisRun: false,
     prevRpmHigh: false,
     summaryTimer: null,
     lastSpeechText: "",
@@ -383,6 +457,67 @@
     sawColdThisSession: false,
     warmupNotified: false
   };
+
+  function recordEvent(kind, msg) {
+    const now = Date.now();
+    if (kind !== "vin" && kind !== "dtc" && kind !== "crank" && lastEventAt[kind] && (now - lastEventAt[kind] < 15000)) return;
+    lastEventAt[kind] = now;
+    eventLog.unshift({
+      ts: now,
+      kind,
+      msg,
+      speed: Math.round(curr.speed),
+      rpm: Math.round(curr.rpm),
+      ect: Math.round(curr.ect),
+      volt: Number(curr.volt.toFixed(1))
+    });
+    if (eventLog.length > 40) eventLog.length = 40;
+    saveJson(C.EVENTS_KEY, eventLog);
+    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
+  }
+
+  function recordTripHistoryEntry(reason, rep) {
+    if (reason === "manual" || driveMonitor.tripRecordedThisRun) return;
+    const isA = telemetry.activeTrip === "A";
+    const tripDist = isA ? telemetry.tripA : telemetry.tripB;
+    const driveSec = isA ? telemetry.driveSecA : telemetry.driveSecB;
+    if (tripDist < 0.02 && driveSec < 5) return;
+    driveMonitor.tripRecordedThisRun = true;
+    const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
+    tripHistory.unshift({
+      ts: Date.now(),
+      reason,
+      distKm: Number(tripDist.toFixed(2)),
+      driveSec: Math.round(driveSec),
+      avgKmh: Math.round(avgSpeed),
+      maxSpeed: peaks.maxSpeed,
+      maxEct: peaks.peakEct,
+      minVolt: Number(peaks.minVolt.toFixed(1)),
+      fuelStr: rep.fuelStr
+    });
+    if (tripHistory.length > 20) tripHistory.length = 20;
+    saveJson(C.HISTORY_KEY, tripHistory);
+    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
+  }
+
+  function gradeCrankVoltage(minV) {
+    const cleanMin = Number(minV.toFixed(2));
+    let status = "GOOD";
+    if (cleanMin < settings.crankingAlertV) status = "BAD";
+    else if (cleanMin < settings.crankingAlertV + 0.6) status = "WEAK";
+
+    crankInfo.lastMinVolt = cleanMin;
+    crankInfo.lastRunAt = Date.now();
+    crankInfo.status = status;
+    saveJson(C.CRANK_KEY, crankInfo);
+
+    const statusLabel = status === "GOOD" ? "แบตปกติ" : (status === "WEAK" ? "เริ่มอ่อน" : "ควรตรวจเช็กแบตเตอรี่");
+    recordEvent("crank", `ผลทดสอบสตาร์ท: ${cleanMin.toFixed(1)}V (${statusLabel})`);
+    if (status === "BAD" && settings.voiceMode !== "chime") {
+      C.audio.speakClusterText(`แจ้งเตือน แรงดันแบตเตอรี่ตอนสตาร์ทตกต่ำกว่าปกติ อยู่ที่ ${cleanMin.toFixed(1)} โวลต์ ควรตรวจเช็กแบตเตอรี่ครับ`);
+    }
+    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
+  }
 
   function getSummaryVoiceBadgeLabel() {
     if (settings.voiceMode === "chime") return "🎵 เฉพาะ Chime";
@@ -490,6 +625,7 @@
 
     driveMonitor.lastSpeechText = rep.speech;
     if (reason === "manual") driveMonitor.manualOpenedAtMs = performance.now();
+    recordTripHistoryEntry(reason, rep);
     dom.tripSummaryCard.classList.add("show");
     clearTimeout(driveMonitor.summaryTimer);
     driveMonitor.summaryTimer = setTimeout(closeTripSummary, 9000);
@@ -596,22 +732,52 @@
       updateSpeedTimer(accel0100, s, nowMs);
       updateSpeedTimer(accel80120, s, nowMs);
 
+      // Cranking voltage drop detector
+      if (vNum < 11.8 && r < 450 && calSpeed < 3) {
+        crankMonitor.activeDip = true;
+        crankMonitor.stabilizeSec = 0;
+        if (vNum < crankMonitor.minVolt) crankMonitor.minVolt = vNum;
+      } else if (crankMonitor.activeDip) {
+        if (r >= 450 && vNum >= 12.2) {
+          crankMonitor.stabilizeSec += dtSec;
+          if (crankMonitor.stabilizeSec >= 1.1) {
+            const minRecorded = crankMonitor.minVolt;
+            crankMonitor.activeDip = false;
+            crankMonitor.minVolt = 99;
+            crankMonitor.stabilizeSec = 0;
+            gradeCrankVoltage(minRecorded);
+          }
+        } else if (r < 250 && vNum >= 12.2) {
+          crankMonitor.activeDip = false;
+          crankMonitor.minVolt = 99;
+        }
+      }
+
+      // Event markers on live threshold crossings
+      if (!isAuto) {
+        if (isHot) recordEvent("ect_crit", `ความร้อนสูงวิกฤต ${c}°C`);
+        else if (isPreHot) recordEvent("ect_pre", `ความร้อนเริ่มสูง ${c}°C`);
+        if (isLowVolt) recordEvent("low_volt", `แรงดันไฟต่ำ ${v}V`);
+      }
+
       // Morning Warm-Up Ready Notification (cold <70 -> warm >=75)
       if (c < 70 && r >= 450) driveMonitor.sawColdThisSession = true;
       if (settings.warmupReady && driveMonitor.sawColdThisSession && !driveMonitor.warmupNotified && c >= 75 && r >= 450) {
         driveMonitor.warmupNotified = true;
+        recordEvent("warmup", `เครื่องยนต์อุ่นพร้อมขับ (${c}°C)`);
         C.audio.playEvChime("warmup");
         if (settings.voiceMode !== "chime") {
           C.audio.speakClusterText("เครื่องยนต์อุ่นพร้อมใช้งานแล้วครับ");
         }
       }
 
-      // Smart parking & engine-off summary monitor
+      // Smart parking & ignition-off summary monitor
       if (calSpeed >= 8) {
         driveMonitor.hasDriven = true;
         driveMonitor.stationarySec = 0;
         driveMonitor.parkShownForTrip = false;
         driveMonitor.shutdownShown = false;
+        driveMonitor.tripRecordedThisRun = false;
       } else if (calSpeed > 3) {
         driveMonitor.stationarySec = 0;
       } else if (driveMonitor.hasDriven && calSpeed <= 1) {
@@ -625,10 +791,18 @@
       if (r >= 450) {
         driveMonitor.prevRpmHigh = true;
         driveMonitor.shutdownShown = false;
-      } else if (r < 250 && driveMonitor.prevRpmHigh && calSpeed < 3 && !driveMonitor.shutdownShown && (driveMonitor.hasDriven || isLiveObd)) {
-        driveMonitor.prevRpmHigh = false;
-        driveMonitor.shutdownShown = true;
-        openTripSummary("shutdown");
+        ignitionOffHoldSec = 0;
+      } else if (settings.autoIgnitionOff && r < 250 && driveMonitor.prevRpmHigh && calSpeed < 3 && (vNum <= 13.0 || !isLiveObd) && !driveMonitor.shutdownShown && (driveMonitor.hasDriven || isLiveObd)) {
+        ignitionOffHoldSec += dtSec;
+        if (ignitionOffHoldSec >= 1.6) {
+          driveMonitor.prevRpmHigh = false;
+          driveMonitor.shutdownShown = true;
+          ignitionOffHoldSec = 0;
+          recordEvent("shutdown", "ตรวจพบการดับเครื่องยนต์อัตโนมัติ");
+          openTripSummary("shutdown");
+        }
+      } else {
+        ignitionOffHoldSec = 0;
       }
 
       if (dom.tripSummaryCard.classList.contains("show") && calSpeed >= 6 && (nowMs - driveMonitor.manualOpenedAtMs > 1800)) {
@@ -716,14 +890,19 @@
       setText("instFuelUnit", dom.instFuelUnit, unit);
     }
 
-    // Update alternate views
-    C.views.pushGraphSample(nowMs, r, s, c, vNum, l, t);
+    // Update alternate views & diagnostic trim readout
+    const sSign = fuelTrim.stft > 0 ? "+" : "", lSign = fuelTrim.ltft > 0 ? "+" : "";
+    setText("diagTrim", dom.valDiagTrim, `STFT: ${sSign}${fuelTrim.stft.toFixed(1)}% • LTFT: ${lSign}${fuelTrim.ltft.toFixed(1)}% • MAP: ${Math.round(fuelTrim.mapKpa)} kPa`);
+
+    C.views.pushGraphSample(nowMs, r, s, c, vNum, l, t, fuelTrim.stft, fuelTrim.ltft, fuelTrim.mapKpa);
     if (document.body.classList.contains("mini-mode")) {
       C.views.renderMiniView(dom, r, s, c, v, gearText, isSweeping ? "normal" : ectStage, setText, setClass);
     } else if (settings.driveMode === "track") {
-      C.views.renderTrackView(dom, shiftLeds, r, s, c, v, l, t, gearText, isSweeping ? "normal" : ectStage, !isSweeping && isOverSpeed, fuelText, setText, setClass);
+      C.views.renderTrackView(dom, shiftLeds, r, s, c, v, l, t, fuelTrim.stft, fuelTrim.ltft, fuelTrim.mapKpa, gearText, isSweeping ? "normal" : ectStage, !isSweeping && isOverSpeed, fuelText, setText, setClass);
     } else if (settings.driveMode === "graph") {
-      C.views.renderGraphView(dom, r, c, vNum, l);
+      C.views.renderGraphView(dom, r, c, vNum, l, fuelTrim.stft, fuelTrim.mapKpa);
+    } else if (settings.driveMode === "stealth") {
+      C.views.renderStealthView(dom, r, s, c, v, fuelTrim.stft, gearText, isSweeping ? "normal" : ectStage, !isSweeping && isOverSpeed, setText, setClass);
     }
 
     const bulbTest = isSweeping;
@@ -760,6 +939,9 @@
       target.volt = 13.4 + Math.sin(tick * 0.18) * 1.1;
       target.load = 18 + th * 78;
       target.tps = 8 + th * 88;
+      fuelTrim.stft = Math.sin(tick * 1.9) * 4.5;
+      fuelTrim.ltft = 1.6;
+      fuelTrim.mapKpa = 28 + th * 72;
       syncSlidersToTarget();
     }
     const fastEase = damp(isSweeping ? 0.22 : 0.12, dtSec);
@@ -807,6 +989,12 @@
   dom.bootOverlay.onclick = finishBoot;
 
   let cleanToastTimer = null, cleanHudTimer = null;
+  function showToastMessage(msg) {
+    clearTimeout(cleanToastTimer);
+    dom.cleanToast.textContent = msg;
+    dom.cleanToast.classList.add("show");
+    cleanToastTimer = setTimeout(() => dom.cleanToast.classList.remove("show"), 2000);
+  }
   function showCleanHud() {
     if (!document.body.classList.contains("clean-mode")) return;
     clearTimeout(cleanHudTimer);
@@ -820,12 +1008,15 @@
   function setCleanMode(on) {
     clearTimeout(cleanToastTimer); clearTimeout(cleanHudTimer);
     document.body.classList.toggle("clean-mode", on);
-    dom.cleanToast.classList.toggle("show", on);
-    updateClusterScale();
     if (on) {
+      dom.cleanToast.textContent = "แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก";
+      dom.cleanToast.classList.add("show");
+      updateClusterScale();
       showCleanHud();
       cleanToastTimer = setTimeout(() => dom.cleanToast.classList.remove("show"), 2200);
     } else {
+      dom.cleanToast.classList.remove("show");
+      updateClusterScale();
       dom.cleanHud.classList.remove("visible");
     }
   }
@@ -836,9 +1027,8 @@
   dom.cleanHud.addEventListener("pointerenter", () => clearTimeout(cleanHudTimer));
   dom.cleanHud.addEventListener("pointerleave", showCleanHud);
   dom.hudViewCycle.onclick = () => {
-    const order = ["dials", "track", "graph"];
-    const next = order[(order.indexOf(settings.driveMode) + 1) % order.length];
-    applyDriveMode(next);
+    const next = VIEW_ORDER[(VIEW_ORDER.indexOf(settings.driveMode) + 1) % VIEW_ORDER.length];
+    applyDriveMode(next, true);
     saveJson(C.SETTINGS_KEY, settings);
     showCleanHud();
   };
@@ -846,7 +1036,26 @@
   dom.hudSettings.onclick = () => { openModal(); };
   dom.hudExit.onclick = () => setCleanMode(false);
 
-  let lastTap = 0, ignoreDblClickUntil = 0;
+  let lastTap = 0, ignoreDblClickUntil = 0, swipeStart = null;
+  dom.cockpitBody.addEventListener("pointerdown", e => {
+    if (e.target.closest("button,input,select,.boot-overlay,.summary-card,.turn-pod")) return;
+    swipeStart = { x: e.clientX, y: e.clientY, t: Date.now() };
+  });
+  dom.cockpitBody.addEventListener("pointerup", e => {
+    if (!swipeStart) return;
+    const dx = e.clientX - swipeStart.x;
+    const dy = e.clientY - swipeStart.y;
+    const dt = Date.now() - swipeStart.t;
+    swipeStart = null;
+    if (settings.swipeSwitch && !isBooting && !dom.modal.classList.contains("open") && !dom.obdModal.classList.contains("open") && dt < 600 && Math.abs(dx) >= 75 && Math.abs(dy) <= 45) {
+      ignoreDblClickUntil = Date.now() + 450;
+      const step = dx < 0 ? 1 : -1;
+      const curIdx = Math.max(0, VIEW_ORDER.indexOf(settings.driveMode));
+      const next = VIEW_ORDER[(curIdx + step + VIEW_ORDER.length) % VIEW_ORDER.length];
+      applyDriveMode(next, true);
+      saveJson(C.SETTINGS_KEY, settings);
+    }
+  });
   dom.cockpitBody.addEventListener("dblclick", e => {
     if (Date.now() < ignoreDblClickUntil) return;
     if (!e.target.closest("button,input,select,.boot-overlay,.summary-card")) {
@@ -854,6 +1063,7 @@
     }
   });
   dom.cockpitBody.addEventListener("touchend", e => {
+    if (Date.now() < ignoreDblClickUntil) return;
     if (e.target.closest("button,input,select,.boot-overlay,.summary-card")) return;
     const now = Date.now();
     if (now - lastTap < 300) {
@@ -897,14 +1107,57 @@
     });
   }
 
+  // History & Battery Health Renderer
+  function renderHistoryAndHealth() {
+    const stMap = {
+      GOOD: { cls: "hist-badge good", label: "แบตปกติ" },
+      WEAK: { cls: "hist-badge weak", label: "แบตเริ่มอ่อน" },
+      BAD:  { cls: "hist-badge bad",  label: "ควรเช็กแบต!" },
+      WAIT: { cls: "hist-badge",      label: "รอวัดจริง" }
+    };
+    const badgeSpec = stMap[crankInfo.status] || stMap.WAIT;
+    dom.crankBadge.className = badgeSpec.cls;
+    dom.crankBadge.textContent = badgeSpec.label;
+    dom.crankMinVal.textContent = crankInfo.lastMinVolt !== null
+      ? `ค่าต่ำสุดขณะสตาร์ทล่าสุด: ${crankInfo.lastMinVolt.toFixed(1)}V (${new Date(crankInfo.lastRunAt).toLocaleTimeString()})`
+      : "ค่าต่ำสุดขณะสตาร์ทล่าสุด: --.-V • สถานะ: รอจับจังหวะสตาร์ท";
+
+    dom.tripHistoryList.innerHTML = "";
+    if (tripHistory.length === 0) {
+      dom.tripHistoryList.innerHTML = '<div class="hist-item"><span>ยังไม่มีประวัติทริป (จะบันทึกอัตโนมัติเมื่อจอดหรือดับเครื่อง)</span></div>';
+    } else {
+      tripHistory.forEach(item => {
+        const div = document.createElement("div");
+        div.className = "hist-item";
+        const dStr = new Date(item.ts).toLocaleString("th-TH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+        div.innerHTML = `<span>${dStr} • ${item.distKm.toFixed(2)} km • ${formatDriveTime(item.driveSec)}</span><strong>${item.fuelStr} | ${item.maxEct}°C</strong>`;
+        dom.tripHistoryList.appendChild(div);
+      });
+    }
+
+    dom.eventLogList.innerHTML = "";
+    if (eventLog.length === 0) {
+      dom.eventLogList.innerHTML = '<div class="hist-item"><span>ยังไม่มีเหตุการณ์แจ้งเตือนในรอบนี้</span></div>';
+    } else {
+      eventLog.forEach(ev => {
+        const div = document.createElement("div");
+        div.className = "hist-item";
+        const tStr = new Date(ev.ts).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        div.innerHTML = `<span>[${tStr}] ${ev.msg}</span><strong>${ev.ect}°C • ${ev.volt}V</strong>`;
+        dom.eventLogList.appendChild(div);
+      });
+    }
+  }
+
   dom.settingsTabs.querySelectorAll(".modal-tab").forEach(btn => {
     btn.onclick = () => {
       const key = btn.dataset.stab;
       dom.settingsTabs.querySelectorAll(".modal-tab").forEach(b => b.classList.toggle("active", b === btn));
-      ["display", "vehicle", "voice", "ota"].forEach(k => {
+      ["display", "vehicle", "voice", "history", "ota"].forEach(k => {
         const pane = document.getElementById(`stab_${k}`);
         if (pane) pane.classList.toggle("active", k === key);
       });
+      if (key === "history") renderHistoryAndHealth();
     };
   });
 
@@ -916,21 +1169,37 @@
     dom.setEctAlert.value = settings.ectAlert;
     dom.setSpeedLimit.value = settings.speedLimit;
     dom.setVoltAlert.value = settings.voltAlert;
+    dom.setNightDimPct.value = String(settings.nightDimPct);
+    dom.lblNightDimPct.textContent = `${settings.nightDimPct}%`;
     dom.setAutoNight.checked = settings.autoNight;
+    dom.setUseSystemOverlay.checked = settings.useSystemOverlay;
     dom.setEngineCc.value = settings.engineCc;
     dom.setFuelUnit.value = settings.fuelUnit;
     dom.setSpeedCalPct.value = settings.speedCalPct;
     dom.setOdoKm.value = telemetry.odoKm.toFixed(1);
+    dom.setPollingMode.value = settings.pollingMode;
     dom.setUseGpsCompare.checked = settings.useGpsCompare;
+    dom.setBootAutoLaunch.checked = settings.bootAutoLaunch;
     dom.setVoiceMode.value = settings.voiceMode;
     dom.setParkDelaySec.value = String(settings.parkDelaySec);
     dom.setWarmupReady.checked = settings.warmupReady;
     dom.setAudioDuck.checked = settings.audioDuck;
+    dom.setAutoIgnitionOff.checked = settings.autoIgnitionOff;
+    dom.setSwipeSwitch.checked = settings.swipeSwitch;
+    dom.setSwcEnabled.checked = settings.swcEnabled;
     dom.setPersistPeak.checked = settings.persistPeak;
     dom.setDemoBeep.checked = settings.demoBeep;
+    dom.setCrankingAlertV.value = String(settings.crankingAlertV);
     renderMultiServiceEditor();
+    renderHistoryAndHealth();
     dom.modal.classList.add("open");
   }
+
+  dom.setNightDimPct.addEventListener("input", () => {
+    const pct = clamp(dom.setNightDimPct.value, 20, 85, 55);
+    dom.lblNightDimPct.textContent = `${pct}%`;
+    document.documentElement.style.setProperty("--night-bright", (pct / 100).toFixed(2));
+  });
 
   function saveModalSettings() {
     const t = dom.setBootTitle.value.trim();
@@ -941,13 +1210,18 @@
     settings.ectAlert = Math.max(settings.ectPreWarn + 2, clamp(dom.setEctAlert.value, 85, 120, C.DEFAULT_SETTINGS.ectAlert));
     settings.speedLimit = clamp(dom.setSpeedLimit.value, 60, 280, C.DEFAULT_SETTINGS.speedLimit);
     settings.voltAlert = clamp(dom.setVoltAlert.value, 10.5, 13.5, C.DEFAULT_SETTINGS.voltAlert);
+    settings.nightDimPct = Math.round(clamp(dom.setNightDimPct.value, 20, 85, C.DEFAULT_SETTINGS.nightDimPct));
     settings.autoNight = Boolean(dom.setAutoNight.checked);
+    settings.useSystemOverlay = Boolean(dom.setUseSystemOverlay.checked);
     autoNightSuppressedPeriod = null;
 
     settings.engineCc = clamp(dom.setEngineCc.value, 600, 6000, C.DEFAULT_SETTINGS.engineCc);
     settings.fuelUnit = dom.setFuelUnit.value === "l100" ? "l100" : "kml";
     settings.speedCalPct = clamp(dom.setSpeedCalPct.value, -15, 15, 0);
+    const pm = dom.setPollingMode.value;
+    settings.pollingMode = (pm === "fast" || pm === "eco") ? pm : "normal";
     settings.useGpsCompare = Boolean(dom.setUseGpsCompare.checked);
+    settings.bootAutoLaunch = Boolean(dom.setBootAutoLaunch.checked);
     telemetry.odoKm = clamp(dom.setOdoKm.value, 0, 999999, telemetry.odoKm);
 
     dom.multiSvcList.querySelectorAll("input[data-svckey]").forEach(inp => {
@@ -966,8 +1240,19 @@
     settings.parkDelaySec = clamp(dom.setParkDelaySec.value, 0, 30, 5);
     settings.warmupReady = Boolean(dom.setWarmupReady.checked);
     settings.audioDuck = Boolean(dom.setAudioDuck.checked);
+    settings.autoIgnitionOff = Boolean(dom.setAutoIgnitionOff.checked);
+    settings.swipeSwitch = Boolean(dom.setSwipeSwitch.checked);
+    settings.swcEnabled = Boolean(dom.setSwcEnabled.checked);
     settings.persistPeak = Boolean(dom.setPersistPeak.checked);
     settings.demoBeep = Boolean(dom.setDemoBeep.checked);
+    settings.crankingAlertV = clamp(dom.setCrankingAlertV.value, 8.5, 11.5, C.DEFAULT_SETTINGS.crankingAlertV);
+
+    if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+      try {
+        if (typeof window.AndroidOBD.setPollingMode === "function") window.AndroidOBD.setPollingMode(settings.pollingMode);
+        if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(settings.bootAutoLaunch);
+      } catch {}
+    }
 
     saveJson(C.SETTINGS_KEY, settings);
     saveJson(C.TELEMETRY_KEY, telemetry);
@@ -979,6 +1264,33 @@
     dom.modal.classList.remove("open");
     showCleanHud();
   }
+
+  dom.btnSplitMaps.onclick = () => {
+    if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.openSplitMaps === "function") {
+      window.AndroidOBD.openSplitMaps();
+    } else {
+      window.open("https://maps.google.com", "_blank");
+    }
+  };
+
+  dom.btnSimCrank.onclick = () => {
+    const sampleDrop = 10.1;
+    gradeCrankVoltage(sampleDrop);
+    if (!isAuto) {
+      curr.volt = sampleDrop;
+      setTimeout(() => { curr.volt = 14.2; }, 700);
+    }
+  };
+
+  dom.btnExportHistoryCsv.onclick = () => {
+    const header = "timestamp,reason,dist_km,drive_sec,avg_kmh,max_speed,max_ect,min_volt,fuel\n";
+    const rows = tripHistory.map(t =>
+      `${new Date(t.ts).toISOString()},${t.reason},${t.distKm},${t.driveSec},${t.avgKmh},${t.maxSpeed},${t.maxEct},${t.minVolt},"${t.fuelStr}"`
+    ).join("\n");
+    C.downloadTextFile(`obd2-trips-${Date.now()}.csv`, header + rows, "text/csv;charset=utf-8");
+  };
+  dom.btnClearHistory.onclick = () => { tripHistory.length = 0; saveJson(C.HISTORY_KEY, tripHistory); renderHistoryAndHealth(); };
+  dom.btnClearEvents.onclick = () => { eventLog.length = 0; saveJson(C.EVENTS_KEY, eventLog); renderHistoryAndHealth(); };
 
   dom.btnSettings.onclick = openModal;
   dom.btnCloseSettings.onclick = () => { dom.modal.classList.remove("open"); showCleanHud(); };
@@ -997,7 +1309,7 @@
   };
 
   dom.btnExportJson.onclick = () => {
-    const payload = { version: C.APP_VERSION, exportedAt: new Date().toISOString(), settings, telemetry, peaks };
+    const payload = { version: C.APP_VERSION, exportedAt: new Date().toISOString(), settings, telemetry, peaks, tripHistory, eventLog, crankInfo };
     C.downloadTextFile(`obd2-backup-${Date.now()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
   };
   dom.btnExportCsv.onclick = () => C.views.exportGraphCsv();
@@ -1012,6 +1324,18 @@
         if (parsed.settings) saveJson(C.SETTINGS_KEY, parsed.settings);
         if (parsed.telemetry) saveJson(C.TELEMETRY_KEY, parsed.telemetry);
         if (parsed.peaks) saveJson(C.PEAK_KEY, parsed.peaks);
+        if (Array.isArray(parsed.tripHistory)) {
+          saveJson(C.HISTORY_KEY, parsed.tripHistory.slice(0, 20));
+          tripHistory.splice(0, tripHistory.length, ...parsed.tripHistory.slice(0, 20));
+        }
+        if (Array.isArray(parsed.eventLog)) {
+          saveJson(C.EVENTS_KEY, parsed.eventLog.slice(0, 40));
+          eventLog.splice(0, eventLog.length, ...parsed.eventLog.slice(0, 40));
+        }
+        if (parsed.crankInfo) {
+          saveJson(C.CRANK_KEY, parsed.crankInfo);
+          Object.assign(crankInfo, C.loadCrankInfo());
+        }
         Object.assign(settings, C.loadSettings());
         Object.assign(telemetry, C.loadTelemetry(settings));
         Object.assign(peaks, C.loadPeaks(settings.persistPeak));
@@ -1025,13 +1349,37 @@
     dom.importJsonFile.value = "";
   };
 
+  function handleHardwareKey(keyName) {
+    if (!settings.swcEnabled) return;
+    if (keyName === "nextView" || keyName === "prevView") {
+      const step = keyName === "nextView" ? 1 : -1;
+      const curIdx = Math.max(0, VIEW_ORDER.indexOf(settings.driveMode));
+      const next = VIEW_ORDER[(curIdx + step + VIEW_ORDER.length) % VIEW_ORDER.length];
+      applyDriveMode(next, true);
+      saveJson(C.SETTINGS_KEY, settings);
+    } else if (keyName === "speakStatus") {
+      const s = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
+      const c = Math.round(curr.ect);
+      const v = curr.volt.toFixed(1);
+      C.audio.speakClusterText(`ความเร็ว ${s} กิโลเมตรต่อชั่วโมง ความร้อนน้ำ ${c} องศา แบตเตอรี่ ${v} โวลต์ครับ`);
+    } else if (keyName === "toggleNight") {
+      dom.btnNight.click();
+    }
+  }
+
   window.addEventListener("keydown", e => {
     if (e.key === "Escape") {
       setCleanMode(false);
       dom.modal.classList.remove("open");
       obdController.closeObdModal();
       closeTripSummary();
+      return;
     }
+    if (!settings.swcEnabled || e.target.closest("input,select,textarea") || dom.modal.classList.contains("open") || dom.obdModal.classList.contains("open")) return;
+    if (e.key === "ArrowRight") handleHardwareKey("nextView");
+    else if (e.key === "ArrowLeft") handleHardwareKey("prevView");
+    else if (e.code === "KeyM") handleHardwareKey("speakStatus");
+    else if (e.code === "KeyN") handleHardwareKey("toggleNight");
   });
 
   document.querySelectorAll(".swatch").forEach(b => {
@@ -1120,6 +1468,17 @@
     isLiveObd: () => isLiveObd,
     setLiveObd: v => { isLiveObd = Boolean(v); },
     onModalClosed: showCleanHud,
+    onRecordEvent: recordEvent,
+    onHardwareKey: handleHardwareKey,
+    onCanTestSignal: decoded => {
+      turnSignals.left = Boolean(decoded.turnLeft);
+      turnSignals.right = Boolean(decoded.turnRight);
+      turnSignals.hazard = Boolean(decoded.hazard);
+      turnSignals.phaseStartMs = lastFrameMs;
+      turnSignals.prevBlinkOn = false;
+      syncTurnButtons();
+      syncTurnPodsImmediate();
+    },
     onTelemetry: data => {
       if (!data || typeof data !== "object") return;
       isLiveObd = true;
@@ -1130,6 +1489,9 @@
       if (typeof data.volt === "number" && Number.isFinite(data.volt)) target.volt = clamp(data.volt, 10.5, 15.0, target.volt);
       if (typeof data.load === "number" && Number.isFinite(data.load)) target.load = clamp(data.load, 0, 100, target.load);
       if (typeof data.tps === "number" && Number.isFinite(data.tps)) target.tps = clamp(data.tps, 0, 100, target.tps);
+      if (typeof data.stft === "number" && Number.isFinite(data.stft)) fuelTrim.stft = clamp(data.stft, -35, 35, fuelTrim.stft);
+      if (typeof data.ltft === "number" && Number.isFinite(data.ltft)) fuelTrim.ltft = clamp(data.ltft, -35, 35, fuelTrim.ltft);
+      if (typeof data.mapKpa === "number" && Number.isFinite(data.mapKpa)) fuelTrim.mapKpa = clamp(data.mapKpa, 0, 255, fuelTrim.mapKpa);
       if (typeof data.turnLeft === "boolean" || typeof data.turnRight === "boolean" || typeof data.hazard === "boolean") {
         const prevAny = turnSignals.left || turnSignals.right || turnSignals.hazard;
         if (typeof data.turnLeft === "boolean") turnSignals.left = data.turnLeft;

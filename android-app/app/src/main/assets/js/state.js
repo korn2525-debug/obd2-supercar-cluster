@@ -1,11 +1,14 @@
 (function () {
-  const APP_VERSION = "4.0";
-  const APP_BUILD = 3;
+  const APP_VERSION = "5.0";
+  const APP_BUILD = 4;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
   const TELEMETRY_KEY = "obd2_supercar_telemetry_v3";
   const PEAK_KEY = "obd2_supercar_peaks_v3";
+  const HISTORY_KEY = "obd2_supercar_history_v5";
+  const EVENTS_KEY = "obd2_supercar_events_v5";
+  const CRANK_KEY = "obd2_supercar_crank_v5";
 
   const HERO_RADIUS = 168;
   const HERO_CIRC = 2 * Math.PI * HERO_RADIUS;
@@ -18,9 +21,20 @@
     battery: { label: "แบตเตอรี่", interval: 50000, used: 0 }
   };
 
+  const DEFAULT_CAN_MAP = {
+    enabled: false,
+    turnId: "218",
+    turnByte: 1,
+    leftMask: "01",
+    rightMask: "02",
+    gearId: "312",
+    gearByte: 0
+  };
+
   const DEFAULT_SETTINGS = {
     ambient: "gold",
     night: false,
+    nightDimPct: 55,
     autoNight: false,
     sound: true,
     demoBeep: false,
@@ -35,18 +49,26 @@
     engineCc: 1193,
     fuelUnit: "kml",
     speedCalPct: 0,
+    pollingMode: "normal",
     useGpsCompare: false,
     voiceMode: "alerts",
     parkDelaySec: 5,
     warmupReady: true,
     audioDuck: true,
+    autoIgnitionOff: true,
+    swipeSwitch: true,
+    swcEnabled: true,
+    crankingAlertV: 9.6,
+    bootAutoLaunch: false,
+    useSystemOverlay: true,
     bootTitle: "MITSUBISHI ATTRAGE",
     serviceIntervalKm: 10000,
     obdAutoConnect: true,
     obdLastType: "",
     obdLastAddress: "",
     obdLastHost: "192.168.0.10",
-    obdLastPort: 35000
+    obdLastPort: 35000,
+    canMap: { ...DEFAULT_CAN_MAP }
   };
 
   const DEFAULT_TELEMETRY = {
@@ -59,6 +81,7 @@
     driveSecA: 0,
     driveSecB: 0,
     serviceUsedKm: 0,
+    vin: "",
     services: JSON.parse(JSON.stringify(DEFAULT_SERVICES))
   };
 
@@ -69,6 +92,12 @@
     minVolt: 13.8,
     peakLoad: 22,
     peakTps: 15
+  };
+
+  const DEFAULT_CRANK = {
+    lastMinVolt: null,
+    lastRunAt: 0,
+    status: "WAIT"
   };
 
   const AMBIENT_PRESETS = {
@@ -100,19 +129,49 @@
     }
   }
 
+  function loadSafeArray(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   function saveJson(key, obj) {
     try { localStorage.setItem(key, JSON.stringify(obj)); } catch {}
   }
 
+  function sanitizeCanMap(raw) {
+    const m = raw && typeof raw === "object" ? raw : {};
+    const cleanHex = (v, maxLen, fb) => {
+      const s = String(v || "").toUpperCase().replace(/[^0-9A-F]/g, "").slice(0, maxLen);
+      return s || fb;
+    };
+    return {
+      enabled: typeof m.enabled === "boolean" ? m.enabled : DEFAULT_CAN_MAP.enabled,
+      turnId: cleanHex(m.turnId, 8, DEFAULT_CAN_MAP.turnId),
+      turnByte: Math.round(clamp(m.turnByte, 0, 7, DEFAULT_CAN_MAP.turnByte)),
+      leftMask: cleanHex(m.leftMask, 2, DEFAULT_CAN_MAP.leftMask),
+      rightMask: cleanHex(m.rightMask, 2, DEFAULT_CAN_MAP.rightMask),
+      gearId: cleanHex(m.gearId, 8, DEFAULT_CAN_MAP.gearId),
+      gearByte: Math.round(clamp(m.gearByte, 0, 7, DEFAULT_CAN_MAP.gearByte))
+    };
+  }
+
   function loadSettings() {
     const p = loadSafeObject(SETTINGS_KEY);
-    const dm = (p.driveMode === "track" || p.driveMode === "graph") ? p.driveMode : "dials";
+    const dm = (p.driveMode === "track" || p.driveMode === "graph" || p.driveMode === "stealth") ? p.driveMode : "dials";
     const vm = (p.voiceMode === "chime" || p.voiceMode === "full") ? p.voiceMode : DEFAULT_SETTINGS.voiceMode;
+    const pm = (p.pollingMode === "fast" || p.pollingMode === "eco") ? p.pollingMode : DEFAULT_SETTINGS.pollingMode;
     const ectPreWarn = clamp(p.ectPreWarn, 80, 115, DEFAULT_SETTINGS.ectPreWarn);
     const ectAlert = Math.max(ectPreWarn + 2, clamp(p.ectAlert, 85, 120, DEFAULT_SETTINGS.ectAlert));
     return {
       ambient: AMBIENT_PRESETS[p.ambient] ? p.ambient : DEFAULT_SETTINGS.ambient,
       night: typeof p.night === "boolean" ? p.night : DEFAULT_SETTINGS.night,
+      nightDimPct: Math.round(clamp(p.nightDimPct, 20, 85, DEFAULT_SETTINGS.nightDimPct)),
       autoNight: typeof p.autoNight === "boolean" ? p.autoNight : DEFAULT_SETTINGS.autoNight,
       sound: typeof p.sound === "boolean" ? p.sound : DEFAULT_SETTINGS.sound,
       demoBeep: typeof p.demoBeep === "boolean" ? p.demoBeep : DEFAULT_SETTINGS.demoBeep,
@@ -127,18 +186,26 @@
       engineCc: clamp(p.engineCc, 600, 6000, DEFAULT_SETTINGS.engineCc),
       fuelUnit: p.fuelUnit === "l100" ? "l100" : "kml",
       speedCalPct: clamp(p.speedCalPct, -15, 15, DEFAULT_SETTINGS.speedCalPct),
+      pollingMode: pm,
       useGpsCompare: typeof p.useGpsCompare === "boolean" ? p.useGpsCompare : DEFAULT_SETTINGS.useGpsCompare,
       voiceMode: vm,
       parkDelaySec: clamp(p.parkDelaySec, 0, 30, DEFAULT_SETTINGS.parkDelaySec),
       warmupReady: typeof p.warmupReady === "boolean" ? p.warmupReady : DEFAULT_SETTINGS.warmupReady,
       audioDuck: typeof p.audioDuck === "boolean" ? p.audioDuck : DEFAULT_SETTINGS.audioDuck,
+      autoIgnitionOff: typeof p.autoIgnitionOff === "boolean" ? p.autoIgnitionOff : DEFAULT_SETTINGS.autoIgnitionOff,
+      swipeSwitch: typeof p.swipeSwitch === "boolean" ? p.swipeSwitch : DEFAULT_SETTINGS.swipeSwitch,
+      swcEnabled: typeof p.swcEnabled === "boolean" ? p.swcEnabled : DEFAULT_SETTINGS.swcEnabled,
+      crankingAlertV: clamp(p.crankingAlertV, 8.5, 11.5, DEFAULT_SETTINGS.crankingAlertV),
+      bootAutoLaunch: typeof p.bootAutoLaunch === "boolean" ? p.bootAutoLaunch : DEFAULT_SETTINGS.bootAutoLaunch,
+      useSystemOverlay: typeof p.useSystemOverlay === "boolean" ? p.useSystemOverlay : DEFAULT_SETTINGS.useSystemOverlay,
       bootTitle: typeof p.bootTitle === "string" && p.bootTitle.trim() ? p.bootTitle.trim().slice(0, 28) : DEFAULT_SETTINGS.bootTitle,
       serviceIntervalKm: clamp(p.serviceIntervalKm, 1000, 50000, DEFAULT_SETTINGS.serviceIntervalKm),
       obdAutoConnect: typeof p.obdAutoConnect === "boolean" ? p.obdAutoConnect : DEFAULT_SETTINGS.obdAutoConnect,
       obdLastType: p.obdLastType === "wifi" ? "wifi" : (p.obdLastType === "bt" ? "bt" : ""),
       obdLastAddress: typeof p.obdLastAddress === "string" ? p.obdLastAddress.trim().slice(0, 32) : "",
       obdLastHost: typeof p.obdLastHost === "string" && p.obdLastHost.trim() ? p.obdLastHost.trim().slice(0, 64) : DEFAULT_SETTINGS.obdLastHost,
-      obdLastPort: clamp(p.obdLastPort, 1, 65535, DEFAULT_SETTINGS.obdLastPort)
+      obdLastPort: clamp(p.obdLastPort, 1, 65535, DEFAULT_SETTINGS.obdLastPort),
+      canMap: sanitizeCanMap(p.canMap)
     };
   }
 
@@ -167,6 +234,7 @@
       driveSecA: clamp(p.driveSecA, 0, 99999999, 0),
       driveSecB: clamp(p.driveSecB, 0, 99999999, 0),
       serviceUsedKm: services.engineOil.used,
+      vin: typeof p.vin === "string" ? p.vin.slice(0, 24) : "",
       services
     };
   }
@@ -181,6 +249,15 @@
       minVolt: clamp(p.minVolt, 8, 16, DEFAULT_PEAKS.minVolt),
       peakLoad: clamp(p.peakLoad, 0, 100, DEFAULT_PEAKS.peakLoad),
       peakTps: clamp(p.peakTps, 0, 100, DEFAULT_PEAKS.peakTps)
+    };
+  }
+
+  function loadCrankInfo() {
+    const p = loadSafeObject(CRANK_KEY);
+    return {
+      lastMinVolt: typeof p.lastMinVolt === "number" && Number.isFinite(p.lastMinVolt) ? p.lastMinVolt : null,
+      lastRunAt: clamp(p.lastRunAt, 0, 9999999999999, 0),
+      status: (p.status === "GOOD" || p.status === "WEAK" || p.status === "BAD") ? p.status : "WAIT"
     };
   }
 
@@ -242,12 +319,47 @@
       } else if (line.indexOf("4111") === 0 && line.length >= 6) {
         const a = parseInt(line.slice(4, 6), 16);
         if (Number.isFinite(a)) out.tps = (a * 100) / 255;
+      } else if (line.indexOf("4106") === 0 && line.length >= 6) {
+        const a = parseInt(line.slice(4, 6), 16);
+        if (Number.isFinite(a)) out.stft = ((a - 128) * 100) / 128;
+      } else if (line.indexOf("4107") === 0 && line.length >= 6) {
+        const a = parseInt(line.slice(4, 6), 16);
+        if (Number.isFinite(a)) out.ltft = ((a - 128) * 100) / 128;
+      } else if (line.indexOf("410B") === 0 && line.length >= 6) {
+        const a = parseInt(line.slice(4, 6), 16);
+        if (Number.isFinite(a)) out.mapKpa = a;
       } else {
         const m = line.match(/(\d{1,2}\.\d)V/);
         if (m) out.volt = parseFloat(m[1]);
       }
     });
     return out;
+  }
+
+  function evaluateCanFrame(line, canMap) {
+    const map = sanitizeCanMap(canMap);
+    const tokens = String(line || "").trim().toUpperCase().split(/\s+/).filter(Boolean);
+    if (tokens.length < 2) return null;
+    const id = tokens[0];
+    const dataBytes = tokens.slice(1);
+    const res = {};
+    let matched = false;
+    if (map.turnId && id === map.turnId && map.turnByte < dataBytes.length) {
+      const byteVal = parseInt(dataBytes[map.turnByte], 16);
+      const lMask = parseInt(map.leftMask, 16) || 0x01;
+      const rMask = parseInt(map.rightMask, 16) || 0x02;
+      if (Number.isFinite(byteVal)) {
+        res.turnLeft = (byteVal & lMask) !== 0;
+        res.turnRight = (byteVal & rMask) !== 0;
+        res.hazard = Boolean(res.turnLeft && res.turnRight);
+        matched = true;
+      }
+    }
+    if (map.gearId && id === map.gearId && map.gearByte < dataBytes.length) {
+      res.gearByteHex = dataBytes[map.gearByte];
+      matched = true;
+    }
+    return matched ? res : null;
   }
 
   function downloadTextFile(filename, content, mime) {
@@ -267,6 +379,9 @@
   const settings = loadSettings();
   const telemetry = loadTelemetry(settings);
   const peaks = loadPeaks(settings.persistPeak);
+  const tripHistory = loadSafeArray(HISTORY_KEY).slice(0, 20);
+  const eventLog = loadSafeArray(EVENTS_KEY).slice(0, 40);
+  const crankInfo = loadCrankInfo();
 
   window.ClusterApp = {
     APP_VERSION,
@@ -275,28 +390,39 @@
     SETTINGS_KEY,
     TELEMETRY_KEY,
     PEAK_KEY,
+    HISTORY_KEY,
+    EVENTS_KEY,
+    CRANK_KEY,
     HERO_RADIUS,
     HERO_CIRC,
     HERO_SWEEP_ARC,
     DEFAULT_SERVICES,
+    DEFAULT_CAN_MAP,
     DEFAULT_SETTINGS,
     DEFAULT_TELEMETRY,
     DEFAULT_PEAKS,
+    DEFAULT_CRANK,
     AMBIENT_PRESETS,
     SLIDER_KEYS,
     clamp,
     damp,
     saveJson,
+    sanitizeCanMap,
     loadSettings,
     loadTelemetry,
     loadPeaks,
+    loadCrankInfo,
     getNearestService,
     formatDriveTime,
     estimateFuelLph,
     parseElmPidResponse,
+    evaluateCanFrame,
     downloadTextFile,
     settings,
     telemetry,
-    peaks
+    peaks,
+    tripHistory,
+    eventLog,
+    crankInfo
   };
 })();

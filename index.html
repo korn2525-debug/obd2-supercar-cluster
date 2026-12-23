@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v4.0 - OTA, Track, Graph, Sniffer &amp; EV TTS (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.0 - Track, Graph, Stealth, Overlay &amp; CAN Map (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V4.0</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.0</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -31,6 +31,7 @@
         <button type="button" class="mode-pill active" data-view="dials">3-DIAL</button>
         <button type="button" class="mode-pill" data-view="track">TRACK</button>
         <button type="button" class="mode-pill" data-view="graph">GRAPH</button>
+        <button type="button" class="mode-pill" data-view="stealth">STEALTH</button>
         <button type="button" class="mode-pill" id="btnMiniMode">MINI</button>
       </div>
     </div>
@@ -69,7 +70,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V4.0</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.0</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -239,7 +240,7 @@
               </div>
               <div class="track-col">
                 <div class="track-box"><span class="track-lbl">ENGINE LOAD / TPS</span><span class="track-val" id="trkLoad">22%</span><span class="track-sub" id="trkTps">TPS 15%</span></div>
-                <div class="track-box"><span class="track-lbl">INST FUEL</span><span class="track-val" id="trkFuel">0.6 L/h</span><span class="track-sub" id="trkShiftInfo">SHIFT 6200 RPM</span></div>
+                <div class="track-box"><span class="track-lbl">INST FUEL / TRIM</span><span class="track-val" id="trkFuel">0.6 L/h</span><span class="track-sub" id="trkTrim">STFT 0% • LTFT 0% • MAP 32kPa</span><span class="track-sub" id="trkShiftInfo">SHIFT 6200 RPM</span></div>
               </div>
             </div>
           </div>
@@ -254,6 +255,7 @@
                 <button type="button" class="graph-pill active" data-series="ect" style="color:#fb7185;">● ECT °C</button>
                 <button type="button" class="graph-pill active" data-series="volt" style="color:#38bdf8;">● VOLT</button>
                 <button type="button" class="graph-pill active" data-series="load" style="color:#34d399;">● LOAD %</button>
+                <button type="button" class="graph-pill active" data-series="stft" style="color:#c084fc;">● STFT %</button>
               </div>
               <span class="swatch-lbl">บันทึกกราฟย้อนหลัง 60 วินาที (Live Diagnostic)</span>
             </div>
@@ -261,11 +263,27 @@
               <canvas id="diagCanvas" width="900" height="290"></canvas>
             </div>
             <div class="graph-stats">
-              <div class="graph-stat-card"><span>RPM ปัจจุบัน</span><strong id="gStatRpm" style="color:#f5d061;">850</strong></div>
-              <div class="graph-stat-card"><span>ECT ปัจจุบัน</span><strong id="gStatEct" style="color:#fb7185;">86°C</strong></div>
-              <div class="graph-stat-card"><span>Volt ปัจจุบัน</span><strong id="gStatVolt" style="color:#38bdf8;">13.8V</strong></div>
-              <div class="graph-stat-card"><span>Load ปัจจุบัน</span><strong id="gStatLoad" style="color:#34d399;">22%</strong></div>
+              <div class="graph-stat-card"><span>RPM</span><strong id="gStatRpm" style="color:#f5d061;">850</strong></div>
+              <div class="graph-stat-card"><span>ECT</span><strong id="gStatEct" style="color:#fb7185;">86°C</strong></div>
+              <div class="graph-stat-card"><span>VOLT</span><strong id="gStatVolt" style="color:#38bdf8;">13.8V</strong></div>
+              <div class="graph-stat-card"><span>LOAD</span><strong id="gStatLoad" style="color:#34d399;">22%</strong></div>
+              <div class="graph-stat-card"><span>STFT/MAP</span><strong id="gStatTrim" style="color:#c084fc;">0% / 32</strong></div>
             </div>
+          </div>
+        </div>
+
+        <!-- VIEW 4: STEALTH NIGHT VIEW -->
+        <div class="view-pane" id="viewStealth">
+          <div class="stealth-stage">
+            <div class="stealth-gear" id="stlGear">GEAR P</div>
+            <div class="stealth-speed" id="stlSpeed">0</div>
+            <div class="stealth-bar">
+              <span id="stlRpm">850 RPM</span>
+              <span id="stlEct">86°C</span>
+              <span id="stlVolt">13.8V</span>
+              <span id="stlTrim">STFT 0%</span>
+            </div>
+            <div class="stealth-hint">STEALTH HIGHWAY NIGHT • ปัดซ้าย-ขวาเพื่อสลับหน้า</div>
           </div>
         </div>
 
@@ -316,9 +334,10 @@
     <div class="modal-card">
       <div class="modal-title"><span>⚙ ตั้งค่าหน้าปัด, เช็กระยะ &amp; OTA</span><button type="button" class="btn btn-dark" id="btnCloseSettings">✕</button></div>
       <div class="modal-tabs" id="settingsTabs">
-        <button type="button" class="modal-tab active" data-stab="display">🎨 หน้าปัด &amp; เตือน</button>
-        <button type="button" class="modal-tab" data-stab="vehicle">🚗 รถ &amp; เช็กระยะ</button>
-        <button type="button" class="modal-tab" data-stab="voice">🔊 เสียง &amp; จอดรถ</button>
+        <button type="button" class="modal-tab active" data-stab="display">🎨 หน้าปัด</button>
+        <button type="button" class="modal-tab" data-stab="vehicle">🚗 รถ &amp; ระบบ</button>
+        <button type="button" class="modal-tab" data-stab="voice">🔊 เสียง &amp; ปุ่ม</button>
+        <button type="button" class="modal-tab" data-stab="history">📜 ประวัติ &amp; แบต</button>
         <button type="button" class="modal-tab" data-stab="ota">☁ สำรอง &amp; OTA</button>
       </div>
 
@@ -331,9 +350,17 @@
           <div class="form-field"><label for="setEctAlert">เตือนความร้อนวิกฤต - แดง (°C)</label><input type="number" id="setEctAlert" min="85" max="120" step="1"/></div>
           <div class="form-field"><label for="setSpeedLimit">เตือนความเร็ว (km/h)</label><input type="number" id="setSpeedLimit" min="60" max="280" step="5"/></div>
           <div class="form-field"><label for="setVoltAlert">เตือนไฟแบตต่ำ (V)</label><input type="number" id="setVoltAlert" min="10.5" max="13.5" step="0.1"/></div>
+          <div class="form-field full">
+            <label for="setNightDimPct">ความสว่างโหมดกลางคืน: <strong id="lblNightDimPct">55%</strong></label>
+            <input type="range" id="setNightDimPct" min="20" max="85" step="5" value="55"/>
+          </div>
           <label class="form-check">
             <input type="checkbox" id="setAutoNight" />
             <span>เปิดโหมดกลางคืนอัตโนมัติตามเวลา (18:30 – 06:00 น.)</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setUseSystemOverlay" />
+            <span>ใช้ Android Floating Overlay ลอยทับ Google Maps เมื่อกด MINI</span>
           </label>
         </div>
       </div>
@@ -344,9 +371,15 @@
           <div class="form-field"><label for="setFuelUnit">หน่วยอัตราสิ้นเปลือง</label><select id="setFuelUnit"><option value="kml">km/L (กม./ลิตร)</option><option value="l100">L/100km (ลิตร/100 กม.)</option></select></div>
           <div class="form-field"><label for="setSpeedCalPct">ชดเชยขนาดล้อ/ยาง (%)</label><input type="number" id="setSpeedCalPct" min="-15" max="15" step="0.5"/></div>
           <div class="form-field"><label for="setOdoKm">เลขไมล์รวม ODO (km)</label><input type="number" id="setOdoKm" min="0" max="999999" step="0.1"/></div>
+          <div class="form-field"><label for="setPollingMode">ความเร็วอ่านค่า ELM327</label><select id="setPollingMode"><option value="normal">Normal (สมดุล แนะนำ)</option><option value="fast">Fast (ATAT2 ตอบสนองไว)</option><option value="eco">Eco Safe (กันหัวอ่านค้าง)</option></select></div>
+          <div class="form-field"><label>&nbsp;</label><button type="button" class="btn btn-dark" id="btnSplitMaps">🗺 เปิด Maps คู่หน้าจอ</button></div>
           <label class="form-check">
             <input type="checkbox" id="setUseGpsCompare" />
             <span>เปิดแสดงความเร็ว GPS เปรียบเทียบบนแถบเครื่องมือ</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setBootAutoLaunch" />
+            <span>เปิดแอปอัตโนมัติเมื่อจอ Android บูตเครื่อง (Boot Auto-Launch)</span>
           </label>
         </div>
         <div class="obd-section-title">สมุดเช็กระยะหลายรายการ (รอบกำหนด km / ใช้ไปแล้ว km)</div>
@@ -366,6 +399,18 @@
             <span>ลดเสียงเพลงในจอ Android ชั่วคราวขณะเกจพูดเตือน (Audio Ducking)</span>
           </label>
           <label class="form-check">
+            <input type="checkbox" id="setAutoIgnitionOff" />
+            <span>จับจังหวะดับเครื่องอัตโนมัติ (เมื่อ RPM=0 และไฟลดลงต่ำกว่า 13.0V)</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setSwipeSwitch" />
+            <span>ปัดนิ้วซ้าย-ขวาบนหน้าปัดเพื่อสลับมุมมอง</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setSwcEnabled" />
+            <span>รองรับปุ่มพวงมาลัย / คีย์ลัด (Next/Prev สลับโหมด, Play อ่านสถานะ)</span>
+          </label>
+          <label class="form-check">
             <input type="checkbox" id="setPersistPeak" />
             <span>บันทึกค่า Peak Hold ข้ามเซสชัน (เมื่อไม่ได้จำลอง)</span>
           </label>
@@ -376,10 +421,45 @@
         </div>
       </div>
 
+      <div class="tab-pane" id="stab_history">
+        <div class="obd-status-box">
+          <div class="obd-row" style="justify-content:space-between;">
+            <span class="obd-status-main">🔋 ทดสอบไฟตกตอนสตาร์ท (Cranking Test)</span>
+            <span class="hist-badge" id="crankBadge">รอวัดจริง</span>
+          </div>
+          <div class="obd-status-sub" id="crankMinVal">ค่าต่ำสุดขณะสตาร์ทล่าสุด: --.-V • สถานะ: รอจับสัญญาณ</div>
+          <div class="obd-row">
+            <label for="setCrankingAlertV" style="font-size:11px; color:#cbd5e1;">เตือนแบตอ่อนต่ำกว่า (V):</label>
+            <input type="number" id="setCrankingAlertV" min="8.5" max="11.5" step="0.1" style="max-width:80px;"/>
+            <button type="button" class="btn btn-dark" id="btnSimCrank">⚡ ทดสอบจำลองสตาร์ท</button>
+          </div>
+        </div>
+
+        <div class="obd-status-box">
+          <div class="obd-status-main" id="valVin">VIN: ยังไม่พบ (อ่านอัตโนมัติเมื่อต่อ OBD2)</div>
+          <div class="obd-status-sub" id="valDiagTrim">STFT: 0.0% • LTFT: 0.0% • MAP: 32 kPa</div>
+        </div>
+
+        <div class="obd-row" style="justify-content:space-between;">
+          <span class="obd-section-title">ประวัติทริปล่าสุด (สูงสุด 20 ทริป)</span>
+          <div class="obd-row">
+            <button type="button" class="btn btn-dark" id="btnExportHistoryCsv">📊 Export ทริป</button>
+            <button type="button" class="btn btn-dark" id="btnClearHistory">🧹 ล้างทริป</button>
+          </div>
+        </div>
+        <div class="hist-list" id="tripHistoryList"></div>
+
+        <div class="obd-row" style="justify-content:space-between;">
+          <span class="obd-section-title">บันทึกเหตุการณ์สำคัญ (Event Marker)</span>
+          <button type="button" class="btn btn-dark" id="btnClearEvents">🧹 ล้าง Log</button>
+        </div>
+        <div class="hist-list" id="eventLogList"></div>
+      </div>
+
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v4.0 (Build 3)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.0 (Build 4)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -411,7 +491,8 @@
       <div class="modal-title"><span>🔌 เชื่อมต่อ OBD-II &amp; CAN Sniffer</span><button type="button" class="btn btn-dark" id="btnCloseObd">✕</button></div>
       <div class="modal-tabs" id="obdTabs">
         <button type="button" class="modal-tab active" data-otab="conn">🔌 เชื่อมต่อ &amp; DTC</button>
-        <button type="button" class="modal-tab" data-otab="sniffer">📡 CAN Sniffer (ATMA)</button>
+        <button type="button" class="modal-tab" data-otab="sniffer">📡 CAN Sniffer &amp; Map</button>
+        <button type="button" class="modal-tab" data-otab="guide">📖 คู่มือจอรถ</button>
       </div>
 
       <div class="tab-pane active" id="otab_conn">
@@ -453,17 +534,19 @@
           <span>เชื่อมต่ออุปกรณ์เดิมอัตโนมัติเมื่อเปิดหน้าปัด</span>
         </label>
 
-        <div class="obd-section-title">โค้ดไฟเครื่องยนต์ (DTC)</div>
+        <div class="obd-section-title">โค้ดไฟเครื่องยนต์ (DTC) &amp; Freeze Frame</div>
         <div class="obd-row">
-          <button type="button" class="btn btn-dark" id="btnReadDtc">🔍 อ่านโค้ด DTC</button>
-          <button type="button" class="btn btn-dark" id="btnClearDtc">🧹 ลบโค้ด DTC</button>
-          <button type="button" class="btn btn-dark" id="btnObdDisconnect">⏏ ตัดการเชื่อมต่อ</button>
+          <button type="button" class="btn btn-dark" id="btnReadDtc">🔍 อ่าน DTC</button>
+          <button type="button" class="btn btn-dark" id="btnFreezeFrame">📸 Freeze Frame</button>
+          <button type="button" class="btn btn-dark" id="btnReadVin">🪪 อ่าน VIN</button>
+          <button type="button" class="btn btn-dark" id="btnClearDtc">🧹 ลบโค้ด</button>
+          <button type="button" class="btn btn-dark" id="btnObdDisconnect">⏏ ตัดเชื่อมต่อ</button>
         </div>
-        <div class="obd-dtc-box" id="obdDtcBox">ยังไม่ได้อ่านโค้ด (กด "อ่านโค้ด DTC" หลังเชื่อมต่อสำเร็จ)</div>
+        <div class="obd-dtc-box" id="obdDtcBox">ยังไม่ได้อ่านโค้ด (กด "อ่าน DTC" หรือ "Freeze Frame" หลังเชื่อมต่อสำเร็จ)</div>
       </div>
 
       <div class="tab-pane" id="otab_sniffer">
-        <div class="obd-status-sub">ดักฟังเฟรม CAN ดิบ (ATMA / AT CRA) เพื่อหา CAN ID ของไฟเลี้ยวหรือเกียร์ CVT (ขณะดักฟังจะหยุดอ่าน PID ชั่วคราว)</div>
+        <div class="obd-status-sub">ดักฟังเฟรม CAN ดิบ (ATMA / ATCRA) เพื่อหา CAN ID ของไฟเลี้ยวหรือเกียร์ CVT</div>
         <div class="obd-row">
           <input type="text" id="canFilterInput" maxlength="8" placeholder="CAN ID เช่น 218 หรือ 312 (เว้นว่าง=ทั้งหมด)" />
           <button type="button" class="btn btn-accent" id="btnStartSniff">📡 เริ่มสแกน</button>
@@ -472,6 +555,44 @@
           <button type="button" class="btn btn-dark" id="btnSaveSniff">💾 บันทึก .txt</button>
         </div>
         <div class="can-log-box" id="canSnifferBox">กด "เริ่มสแกน" แล้วลองเปิดไฟเลี้ยวซ้าย-ขวาเพื่อดูบิตที่เปลี่ยนค่า...</div>
+
+        <div class="can-map-box">
+          <div class="obd-row" style="justify-content:space-between;">
+            <span class="obd-section-title">Custom CAN Mapping (ถอดรหัสไฟเลี้ยว &amp; เกียร์)</span>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1;cursor:pointer;">
+              <input type="checkbox" id="canMapEnabled" />
+              <span>เปิดถอดรหัส CAN สด</span>
+            </label>
+          </div>
+          <div class="can-map-grid">
+            <div class="form-field"><label for="canTurnId">Turn CAN ID (Hex)</label><input type="text" id="canTurnId" maxlength="8" placeholder="218"/></div>
+            <div class="form-field"><label for="canTurnByte">Byte Index (0–7)</label><input type="number" id="canTurnByte" min="0" max="7" value="1"/></div>
+            <div class="form-field"><label for="canGearId">Gear CAN ID (Hex)</label><input type="text" id="canGearId" maxlength="8" placeholder="312"/></div>
+            <div class="form-field"><label for="canLeftMask">Left Mask (Hex)</label><input type="text" id="canLeftMask" maxlength="2" placeholder="01"/></div>
+            <div class="form-field"><label for="canRightMask">Right Mask (Hex)</label><input type="text" id="canRightMask" maxlength="2" placeholder="02"/></div>
+            <div class="form-field"><label for="canGearByte">Gear Byte (0–7)</label><input type="number" id="canGearByte" min="0" max="7" value="0"/></div>
+          </div>
+          <div class="obd-row">
+            <button type="button" class="btn btn-accent" id="btnSaveCanMap">💾 บันทึก CAN Map</button>
+            <button type="button" class="btn btn-dark" id="btnTestCanMap">🧪 ทดสอบถอดรหัสเฟรม</button>
+            <span class="obd-status-sub" id="canMapStatus">ยังไม่เปิดถอดรหัสสด</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="otab_guide">
+        <div class="guide-card">
+          <strong>1. การจับคู่ Blue Mini ELM327 บนจอ SOARFLY AC8227L:</strong><br/>
+          เข้าตั้งค่า Bluetooth ของจอ Android (หากถูกซ่อนให้เช็กใน Factory Settings รหัส <strong>000000</strong>) แล้วค้นหาชื่อ <strong>OBDII</strong> หรือ <strong>ELM327</strong> ใส่รหัส PIN <strong>1234</strong> หรือ <strong>0000</strong> จากนั้นกลับมาเลือกอุปกรณ์ในแท็บเชื่อมต่อ (ระบบจำ MAC และ Auto-Connect ให้ครั้งต่อไป)
+        </div>
+        <div class="guide-card">
+          <strong>2. คำเตือนเรื่องไฟเลี้ยงขั้ว OBD-II:</strong><br/>
+          หัวอ่าน ELM327 Mini สีฟ้าทั่วไปไม่มี Auto-Sleep และพอร์ต OBD ของ Attrage มีไฟตรง 12V ตลอดเวลา หากจอดรถทิ้งไว้เกิน 2–3 วันควร<strong>ถอดหัวอ่านออก</strong> หรือใช้สายพ่วง OBD แบบมีสวิตช์ปิด-เปิดครับ
+        </div>
+        <div class="guide-card">
+          <strong>3. วิธีหา CAN ID ไฟเลี้ยวและเกียร์ด้วยตัวเอง:</strong><br/>
+          เสียบรถจริงแล้วเปิดแท็บ <strong>CAN Sniffer &amp; Map</strong> → กดเริ่มสแกน → ลองเปิดไฟเลี้ยวซ้าย/ขวาและบันทึกไฟล์ <code>.txt</code> เพื่อดู ID และ Byte ที่สลับ 0/1 แล้วกรอกลงใน Custom CAN Mapping ได้ทันที
+        </div>
       </div>
     </div>
   </div>

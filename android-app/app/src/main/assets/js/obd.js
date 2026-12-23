@@ -92,7 +92,15 @@
 
     function appendSniffLines(lines) {
       if (!Array.isArray(lines) || lines.length === 0) return;
-      lines.forEach(l => sniffLines.push(l));
+      lines.forEach(l => {
+        sniffLines.push(l);
+        if (C.settings.canMap && C.settings.canMap.enabled) {
+          const decoded = C.evaluateCanFrame(l, C.settings.canMap);
+          if (decoded && (typeof decoded.turnLeft === "boolean" || typeof decoded.turnRight === "boolean")) {
+            hooks.onTelemetry(decoded);
+          }
+        }
+      });
       while (sniffLines.length > 120) sniffLines.shift();
       dom.canSnifferBox.textContent = sniffLines.join("\n");
       dom.canSnifferBox.scrollTop = dom.canSnifferBox.scrollHeight;
@@ -137,6 +145,18 @@
       }
     }
 
+    function syncCanMapUi() {
+      const m = C.sanitizeCanMap(C.settings.canMap);
+      dom.canMapEnabled.checked = Boolean(m.enabled);
+      dom.canTurnId.value = m.turnId;
+      dom.canTurnByte.value = String(m.turnByte);
+      dom.canLeftMask.value = m.leftMask;
+      dom.canRightMask.value = m.rightMask;
+      dom.canGearId.value = m.gearId;
+      dom.canGearByte.value = String(m.gearByte);
+      dom.canMapStatus.textContent = m.enabled ? `กำลังถอดรหัส CAN ID ${m.turnId} สด` : "ยังไม่เปิดถอดรหัสสด";
+    }
+
     function openObdModal() {
       const android = hasAndroidObd();
       dom.obdAndroidPanel.style.display = android ? "flex" : "none";
@@ -145,6 +165,7 @@
       dom.obdWifiHost.value = C.settings.obdLastHost;
       dom.obdWifiPort.value = C.settings.obdLastPort;
       if (C.settings.obdLastAddress) dom.obdManualMac.value = C.settings.obdLastAddress;
+      syncCanMapUi();
       if (android) refreshAndroidBtList();
       dom.obdModal.classList.add("open");
     }
@@ -159,8 +180,9 @@
     dom.obdTabs.querySelectorAll(".modal-tab").forEach(btn => {
       btn.onclick = () => {
         const key = btn.dataset.otab;
+        if (key !== "sniffer") stopCanSniffer();
         dom.obdTabs.querySelectorAll(".modal-tab").forEach(b => b.classList.toggle("active", b === btn));
-        ["conn", "sniffer"].forEach(k => {
+        ["conn", "sniffer", "guide"].forEach(k => {
           const pane = document.getElementById(`otab_${k}`);
           if (pane) pane.classList.toggle("active", k === key);
         });
@@ -226,22 +248,86 @@
       else dom.obdDtcBox.textContent = "กรุณาเชื่อมต่อ ELM327 ก่อนอ่านโค้ด";
     };
 
+    dom.btnFreezeFrame.onclick = () => {
+      dom.obdDtcBox.textContent = "กำลังส่งคำสั่ง Mode 02 อ่าน Freeze Frame...";
+      if (hasAndroidObd() && typeof window.AndroidOBD.requestFreezeFrame === "function") {
+        window.AndroidOBD.requestFreezeFrame();
+      } else {
+        window.OBD2Cluster.onFreezeFrame({
+          ok: true,
+          dtc: "NONE (DEMO)",
+          rpm: 2150,
+          speed: 58,
+          ect: 91,
+          load: 42
+        });
+      }
+    };
+
+    dom.btnReadVin.onclick = () => {
+      if (hasAndroidObd() && typeof window.AndroidOBD.requestVin === "function") {
+        dom.obdDtcBox.textContent = "กำลังส่งคำสั่ง 0902 อ่านเลขตัวถัง VIN...";
+        window.AndroidOBD.requestVin();
+      } else {
+        const sampleVin = C.telemetry.vin || "MMCXTA13A0H000001 (DEMO)";
+        window.OBD2Cluster.onVehicleInfo({ vin: sampleVin, protocol: "DEMO CAN 11bit" });
+        dom.obdDtcBox.textContent = `VIN: ${sampleVin}`;
+      }
+    };
+
     dom.btnClearDtc.onclick = () => {
       const now = Date.now();
       if (now > clearDtcConfirmUntil) {
         clearDtcConfirmUntil = now + 4000;
         dom.btnClearDtc.textContent = "⚠ กดอีกครั้งเพื่อยืนยันลบ";
         setTimeout(() => {
-          if (Date.now() > clearDtcConfirmUntil) dom.btnClearDtc.textContent = "🧹 ลบโค้ด DTC";
+          if (Date.now() > clearDtcConfirmUntil) dom.btnClearDtc.textContent = "🧹 ลบโค้ด";
         }, 4100);
         return;
       }
       clearDtcConfirmUntil = 0;
-      dom.btnClearDtc.textContent = "🧹 ลบโค้ด DTC";
+      dom.btnClearDtc.textContent = "🧹 ลบโค้ด";
       dom.obdDtcBox.textContent = "กำลังส่งคำสั่ง 04 เพื่อลบโค้ด...";
       if (hasAndroidObd()) window.AndroidOBD.clearDtc();
       else if (obdWs && obdWs.readyState === 1) obdWs.send(JSON.stringify({ cmd: "clearDtc" }));
       else dom.obdDtcBox.textContent = "กรุณาเชื่อมต่อ ELM327 ก่อนลบโค้ด";
+    };
+
+    dom.btnSaveCanMap.onclick = () => {
+      C.settings.canMap = C.sanitizeCanMap({
+        enabled: Boolean(dom.canMapEnabled.checked),
+        turnId: dom.canTurnId.value,
+        turnByte: dom.canTurnByte.value,
+        leftMask: dom.canLeftMask.value,
+        rightMask: dom.canRightMask.value,
+        gearId: dom.canGearId.value,
+        gearByte: dom.canGearByte.value
+      });
+      C.saveJson(C.SETTINGS_KEY, C.settings);
+      syncCanMapUi();
+      if (hasAndroidObd() && typeof window.AndroidOBD.setCanMapConfig === "function") {
+        window.AndroidOBD.setCanMapConfig(JSON.stringify(C.settings.canMap));
+      }
+    };
+
+    dom.btnTestCanMap.onclick = () => {
+      const tempMap = C.sanitizeCanMap({
+        enabled: true,
+        turnId: dom.canTurnId.value,
+        turnByte: dom.canTurnByte.value,
+        leftMask: dom.canLeftMask.value,
+        rightMask: dom.canRightMask.value,
+        gearId: dom.canGearId.value,
+        gearByte: dom.canGearByte.value
+      });
+      const bytes = ["00", "00", "00", "00", "00", "00", "00", "00"];
+      bytes[tempMap.turnByte] = tempMap.leftMask;
+      const sampleLine = `${tempMap.turnId} ${bytes.join(" ")}`;
+      const decoded = C.evaluateCanFrame(sampleLine, tempMap);
+      dom.canMapStatus.textContent = decoded
+        ? `ทดสอบ [${sampleLine}] → L:${decoded.turnLeft} R:${decoded.turnRight}`
+        : `ทดสอบ [${sampleLine}] → ไม่ตรงกฎ`;
+      if (decoded && hooks.onCanTestSignal) hooks.onCanTestSignal(decoded);
     };
 
     dom.btnStartSniff.onclick = startCanSniffer;
@@ -327,7 +413,7 @@
           await sendCmd(cmd);
           await new Promise(r => setTimeout(r, 150));
         }
-        const pids = ["010C", "010D", "0111", "0104", "0105", "ATRV"];
+        const pids = ["010C", "010D", "0111", "0104", "0105", "0106", "0107", "010B", "ATRV"];
         let idx = 0;
         blePollTimer = setInterval(() => {
           sendCmd(pids[idx]).catch(() => {});
@@ -437,9 +523,40 @@
           return;
         }
         const codes = Array.isArray(res.codes) ? res.codes : [];
+        if (codes.length > 0 && hooks.onRecordEvent) {
+          hooks.onRecordEvent("dtc", `พบโค้ด DTC: ${codes.join(", ")}`);
+        }
         dom.obdDtcBox.textContent = codes.length > 0
           ? `พบโค้ดผิดปกติ (${codes.length}): ${codes.join(", ")}`
           : "ไม่พบโค้ดผิดปกติ (No DTC)";
+      },
+      onVehicleInfo(info) {
+        if (!info || typeof info !== "object") return;
+        if (info.vin) {
+          C.telemetry.vin = String(info.vin);
+          C.saveJson(C.TELEMETRY_KEY, C.telemetry);
+          dom.valVin.textContent = `VIN: ${C.telemetry.vin}${info.protocol ? ` (${info.protocol})` : ""}`;
+          dom.obdDtcBox.textContent = `VIN: ${C.telemetry.vin}`;
+          if (hooks.onRecordEvent) hooks.onRecordEvent("vin", `อ่านเลข VIN: ${C.telemetry.vin}`);
+        } else if (info.protocol) {
+          dom.valVin.textContent = `VIN: ไม่พบ (${info.protocol})`;
+        }
+      },
+      onFreezeFrame(res) {
+        if (!res) return;
+        if (!res.ok) {
+          dom.obdDtcBox.textContent = res.message || "ไม่สามารถอ่าน Freeze Frame ได้";
+          return;
+        }
+        const parts = [`Freeze Frame DTC: ${res.dtc || "NONE"}`];
+        if (typeof res.rpm === "number") parts.push(`RPM: ${Math.round(res.rpm)}`);
+        if (typeof res.speed === "number") parts.push(`Speed: ${Math.round(res.speed)} km/h`);
+        if (typeof res.ect === "number") parts.push(`ECT: ${Math.round(res.ect)}°C`);
+        if (typeof res.load === "number") parts.push(`Load: ${Math.round(res.load)}%`);
+        dom.obdDtcBox.textContent = parts.join(" • ");
+      },
+      onHardwareKey(keyName) {
+        if (hooks.onHardwareKey) hooks.onHardwareKey(keyName);
       },
       onCanFrames(lines) {
         appendSniffLines(Array.isArray(lines) ? lines : [String(lines || "")]);
@@ -458,6 +575,12 @@
     };
 
     if (hasAndroidObd()) {
+      try {
+        if (typeof window.AndroidOBD.setPollingMode === "function") window.AndroidOBD.setPollingMode(C.settings.pollingMode);
+        if (typeof window.AndroidOBD.setSwcEnabled === "function") window.AndroidOBD.setSwcEnabled(C.settings.swcEnabled);
+        if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(C.settings.bootAutoLaunch);
+        if (typeof window.AndroidOBD.setCanMapConfig === "function") window.AndroidOBD.setCanMapConfig(JSON.stringify(C.settings.canMap));
+      } catch {}
       updateObdUiState("disconnected", "พร้อมใช้งานบน Android App", "เลือกอุปกรณ์ Bluetooth ที่จับคู่ไว้หรือตั้ง Auto-Connect");
       if (C.settings.obdAutoConnect) {
         setTimeout(() => {

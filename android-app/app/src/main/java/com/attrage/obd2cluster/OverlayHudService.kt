@@ -1,0 +1,290 @@
+package com.attrage.obd2cluster
+
+import android.app.Service
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+
+/**
+ * True system-level draggable floating HUD card that stays visible over Google Maps / media apps.
+ */
+class OverlayHudService : Service() {
+
+    private var windowManager: WindowManager? = null
+    private var rootView: LinearLayout? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+
+    private lateinit var tvGear: TextView
+    private lateinit var tvSpeed: TextView
+    private lateinit var tvRpm: TextView
+    private lateinit var tvEct: TextView
+    private lateinit var tvVolt: TextView
+    private lateinit var tvTurn: TextView
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+        windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
+        createFloatingView()
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
+        mainHandler.removeCallbacksAndMessages(null)
+        rootView?.let { v ->
+            try {
+                windowManager?.removeView(v)
+            } catch (_: Exception) {
+            }
+        }
+        rootView = null
+        super.onDestroy()
+    }
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        v.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
+    private fun createFloatingView() {
+        val wm = windowManager ?: run { stopSelf(); return }
+
+        val bg = GradientDrawable().apply {
+            setColor(Color.argb(235, 8, 13, 24))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(2), Color.parseColor("#E2B857"))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        tvGear = TextView(this).apply {
+            text = "GEAR P"
+            setTextColor(Color.parseColor("#E2B857"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dp(8), 0)
+        }
+
+        tvTurn = TextView(this).apply {
+            text = "◀  ▶"
+            setTextColor(Color.parseColor("#334155"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER
+        }
+
+        val btnExpand = TextView(this).apply {
+            text = "⤢"
+            setTextColor(Color.parseColor("#F5D061"))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setOnClickListener {
+                val i = Intent(this@OverlayHudService, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                startActivity(i)
+                stopSelf()
+            }
+        }
+
+        val btnClose = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(6), dp(2), dp(2), dp(2))
+            setOnClickListener { stopSelf() }
+        }
+
+        topRow.addView(tvGear)
+        topRow.addView(tvTurn)
+        topRow.addView(btnExpand)
+        topRow.addView(btnClose)
+
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(0, dp(2), 0, dp(2))
+        }
+
+        tvSpeed = TextView(this).apply {
+            text = "0"
+            setTextColor(Color.WHITE)
+            textSize = 32f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, dp(6), 0)
+        }
+
+        val unitLbl = TextView(this).apply {
+            text = "km/h"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 10f
+            setPadding(0, 0, dp(12), dp(5))
+        }
+
+        tvRpm = TextView(this).apply {
+            text = "850 RPM"
+            setTextColor(Color.parseColor("#F5D061"))
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(4))
+        }
+
+        midRow.addView(tvSpeed)
+        midRow.addView(unitLbl)
+        midRow.addView(tvRpm)
+
+        val botRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        tvEct = TextView(this).apply {
+            text = "ECT 86°C"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, dp(12), 0)
+        }
+
+        tvVolt = TextView(this).apply {
+            text = "13.8V"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+        }
+
+        botRow.addView(tvEct)
+        botRow.addView(tvVolt)
+
+        container.addView(topRow)
+        container.addView(midRow)
+        container.addView(botRow)
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(18)
+            y = dp(18)
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+        container.setOnTouchListener(object : View.OnTouchListener {
+            override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = lp.x
+                        initialY = lp.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        lp.x = initialX + (event.rawX - touchX).toInt()
+                        lp.y = initialY + (event.rawY - touchY).toInt()
+                        try {
+                            wm.updateViewLayout(container, lp)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        try {
+            wm.addView(container, lp)
+            rootView = container
+            layoutParams = lp
+        } catch (_: Exception) {
+            stopSelf()
+        }
+    }
+
+    fun updateTelemetry(
+        speed: Int,
+        gear: String,
+        rpm: Int,
+        ect: Int,
+        ectStage: String,
+        volt: Double,
+        turnLeft: Boolean,
+        turnRight: Boolean
+    ) {
+        mainHandler.post {
+            if (rootView == null) return@post
+            tvSpeed.text = speed.toString()
+            tvGear.text = gear
+            tvRpm.text = "$rpm RPM"
+            tvEct.text = "ECT ${ect}°C"
+            tvEct.setTextColor(
+                when (ectStage) {
+                    "critical" -> Color.parseColor("#FF2D20")
+                    "prewarn" -> Color.parseColor("#FBBF24")
+                    "cold" -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#CBD5E1")
+                }
+            )
+            tvVolt.text = String.format(Locale.US, "%.1fV", volt)
+            val lTxt = if (turnLeft) "◀" else "·"
+            val rTxt = if (turnRight) "▶" else "·"
+            tvTurn.text = "$lTxt   $rTxt"
+            tvTurn.setTextColor(
+                if (turnLeft || turnRight) Color.parseColor("#22C55E") else Color.parseColor("#334155")
+            )
+        }
+    }
+
+    companion object {
+        @Volatile
+        var activeInstance: OverlayHudService? = null
+    }
+}

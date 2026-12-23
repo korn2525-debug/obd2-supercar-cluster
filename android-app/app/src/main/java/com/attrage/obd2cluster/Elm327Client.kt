@@ -31,12 +31,25 @@ class Elm327Client(
         fun onStatus(status: JSONObject)
         fun onDtcResult(result: JSONObject)
         fun onCanFrames(frames: JSONArray)
+        fun onVehicleInfo(info: JSONObject)
+        fun onFreezeFrame(info: JSONObject)
     }
 
     private val sessionGen = AtomicLong(0L)
     private val pendingDtcAction = AtomicReference<String?>(null)
+    private val pendingVinRequest = AtomicBoolean(false)
     private val snifferActive = AtomicBoolean(false)
     private val snifferFilter = AtomicReference("")
+    private val pollingMode = AtomicReference("normal")
+    private val pollingDirty = AtomicBoolean(false)
+
+    @Volatile private var canDecodeEnabled = false
+    @Volatile private var canTurnId = ""
+    @Volatile private var canTurnByte = 1
+    @Volatile private var canLeftMask = 0x01
+    @Volatile private var canRightMask = 0x02
+    @Volatile private var canGearId = ""
+    @Volatile private var canGearByte = 0
 
     @Volatile
     private var activeCloseable: Closeable? = null
@@ -71,6 +84,39 @@ class Elm327Client(
 
     fun requestClearDtc() {
         pendingDtcAction.set("CLEAR")
+    }
+
+    fun requestFreezeFrame() {
+        pendingDtcAction.set("FREEZE")
+    }
+
+    fun requestVin() {
+        pendingVinRequest.set(true)
+    }
+
+    fun setPollingMode(mode: String) {
+        val norm = when (mode.lowercase(Locale.US)) {
+            "fast" -> "fast"
+            "eco" -> "eco"
+            else -> "normal"
+        }
+        if (pollingMode.getAndSet(norm) != norm) {
+            pollingDirty.set(true)
+        }
+    }
+
+    fun setCanMapConfig(jsonStr: String) {
+        try {
+            val obj = JSONObject(jsonStr)
+            canDecodeEnabled = obj.optBoolean("enabled", false)
+            canTurnId = obj.optString("turnId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+            canTurnByte = obj.optInt("turnByte", 1).coerceIn(0, 7)
+            canLeftMask = obj.optString("leftMask", "01").toIntOrNull(16) ?: 0x01
+            canRightMask = obj.optString("rightMask", "02").toIntOrNull(16) ?: 0x02
+            canGearId = obj.optString("gearId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+            canGearByte = obj.optInt("gearByte", 0).coerceIn(0, 7)
+        } catch (_: Exception) {
+        }
     }
 
     fun startCanSniffer(filterId: String) {
@@ -236,9 +282,17 @@ class Elm327Client(
         sendCommand(input, output, "ATL0", 700L)
         sendCommand(input, output, "ATS0", 700L)
         sendCommand(input, output, "ATH0", 700L)
+        applyPollingTiming(input, output, pollingMode.get())
+        pollingDirty.set(false)
         sendCommand(input, output, "ATSP0", 900L)
         val protoResp = sendCommand(input, output, "ATDP", 800L)
         val protocol = protoResp.replace("AUTO,", "").trim().ifEmpty { "AUTO OBD-II" }
+
+        val bootVin = readVinString(input, output)
+        listener.onVehicleInfo(JSONObject().apply {
+            put("vin", bootVin)
+            put("protocol", protocol)
+        })
 
         emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol)
 
@@ -246,6 +300,7 @@ class Elm327Client(
         var framesInWindow = 0
         var windowStartMs = System.currentTimeMillis()
         var currentHz = ""
+        val missCounts = HashMap<String, Int>()
 
         while (sessionGen.get() == gen && !Thread.currentThread().isInterrupted) {
             if (snifferActive.get()) {
@@ -253,6 +308,18 @@ class Elm327Client(
                 windowStartMs = System.currentTimeMillis()
                 framesInWindow = 0
                 continue
+            }
+
+            if (pollingDirty.getAndSet(false)) {
+                applyPollingTiming(input, output, pollingMode.get())
+            }
+
+            if (pendingVinRequest.getAndSet(false)) {
+                val vin = readVinString(input, output)
+                listener.onVehicleInfo(JSONObject().apply {
+                    put("vin", vin)
+                    put("protocol", protocol)
+                })
             }
 
             val dtcAction = pendingDtcAction.getAndSet(null)
@@ -274,17 +341,26 @@ class Elm327Client(
                     if (!ok) put("message", "ECU ไม่ตอบรับคำสั่งลบโค้ด ($rawClr)")
                 }
                 listener.onDtcResult(res)
+            } else if (dtcAction == "FREEZE") {
+                listener.onFreezeFrame(readFreezeFrame(input, output))
             }
 
             val payload = JSONObject()
-            parsePidInto("010C", sendCommand(input, output, "010C", 900L), payload)
-            parsePidInto("010D", sendCommand(input, output, "010D", 900L), payload)
-            parsePidInto("0111", sendCommand(input, output, "0111", 900L), payload)
-            parsePidInto("0104", sendCommand(input, output, "0104", 900L), payload)
+            parsePidInto("010C", sendCommand(input, output, "010C", 850L), payload)
+            parsePidInto("010D", sendCommand(input, output, "010D", 850L), payload)
+            pollOptionalPid("0111", input, output, payload, missCounts)
+            pollOptionalPid("0104", input, output, payload, missCounts)
 
-            if (cycle % 6 == 0) {
-                parsePidInto("0105", sendCommand(input, output, "0105", 900L), payload)
-                parseVoltInto(sendCommand(input, output, "ATRV", 900L), payload)
+            if (cycle % 5 == 0) {
+                parsePidInto("0105", sendCommand(input, output, "0105", 850L), payload)
+                parseVoltInto(sendCommand(input, output, "ATRV", 850L), payload)
+                pollOptionalPid("0106", input, output, payload, missCounts)
+                pollOptionalPid("0107", input, output, payload, missCounts)
+                pollOptionalPid("010B", input, output, payload, missCounts)
+            }
+
+            if (canDecodeEnabled && canTurnId.isNotEmpty() && cycle % 4 == 0) {
+                peekCanSignals(input, output, canTurnId, payload)
             }
             cycle++
 
@@ -453,7 +529,173 @@ class Elm327Client(
                     val a = data.substring(0, 2).toIntOrNull(16)
                     if (a != null) out.put("tps", (a * 100.0) / 255.0)
                 }
+                "0106" -> if (data.length >= 2) {
+                    val a = data.substring(0, 2).toIntOrNull(16)
+                    if (a != null) out.put("stft", ((a - 128) * 100.0) / 128.0)
+                }
+                "0107" -> if (data.length >= 2) {
+                    val a = data.substring(0, 2).toIntOrNull(16)
+                    if (a != null) out.put("ltft", ((a - 128) * 100.0) / 128.0)
+                }
+                "010B" -> if (data.length >= 2) {
+                    val a = data.substring(0, 2).toIntOrNull(16)
+                    if (a != null) out.put("mapKpa", a)
+                }
             }
+        }
+    }
+
+    private fun applyPollingTiming(input: InputStream, output: OutputStream, mode: String) {
+        when (mode) {
+            "fast" -> {
+                sendCommand(input, output, "ATAT2", 450L)
+                sendCommand(input, output, "ATST 10", 450L)
+            }
+            "eco" -> {
+                sendCommand(input, output, "ATAT0", 450L)
+                sendCommand(input, output, "ATST 64", 450L)
+            }
+            else -> {
+                sendCommand(input, output, "ATAT1", 450L)
+                sendCommand(input, output, "ATST 32", 450L)
+            }
+        }
+    }
+
+    private fun pollOptionalPid(
+        pid: String,
+        input: InputStream,
+        output: OutputStream,
+        out: JSONObject,
+        missCounts: HashMap<String, Int>
+    ) {
+        val misses = missCounts[pid] ?: 0
+        if (misses >= 4) return
+        val raw = sendCommand(input, output, pid, 800L)
+        val before = out.length()
+        parsePidInto(pid, raw, out)
+        if (out.length() > before) {
+            missCounts[pid] = 0
+        } else if (raw.contains("NO DATA", ignoreCase = true) || raw.contains("?")) {
+            missCounts[pid] = misses + 1
+        }
+    }
+
+    private fun readVinString(input: InputStream, output: OutputStream): String {
+        return try {
+            val raw = sendCommand(input, output, "0902", 2000L)
+            if (raw.contains("NO DATA", ignoreCase = true) || raw.contains("ERROR", ignoreCase = true)) return ""
+            val clean = raw.uppercase(Locale.US)
+                .replace(Regex("""\b\d+:"""), " ")
+                .replace(Regex("[^0-9A-F]"), "")
+            val idx = clean.indexOf("4902")
+            if (idx < 0) return ""
+            var data = clean.substring(idx + 4)
+            if (data.startsWith("01")) data = data.substring(2)
+            val sb = StringBuilder()
+            var p = 0
+            while (p + 2 <= data.length && sb.length < 17) {
+                val b = data.substring(p, p + 2).toIntOrNull(16) ?: break
+                p += 2
+                if (b in 0x30..0x39 || b in 0x41..0x5A) {
+                    sb.append(b.toChar())
+                }
+            }
+            val vin = sb.toString()
+            if (vin.length >= 11) vin else ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun readFreezeFrame(input: InputStream, output: OutputStream): JSONObject {
+        val res = JSONObject()
+        return try {
+            val rawDtc = sendCommand(input, output, "020200", 1200L)
+            val dtcHex = rawDtc.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+            val dtcIdx = dtcHex.indexOf("420200")
+            var dtcCode = "NONE"
+            if (dtcIdx >= 0 && dtcIdx + 10 <= dtcHex.length) {
+                val word = dtcHex.substring(dtcIdx + 6, dtcIdx + 10)
+                if (word != "0000") {
+                    val b1 = word.substring(0, 2).toIntOrNull(16) ?: 0
+                    val b2 = word.substring(2, 4).toIntOrNull(16) ?: 0
+                    val prefix = when ((b1 shr 6) and 0x03) { 0 -> 'P'; 1 -> 'C'; 2 -> 'B'; else -> 'U' }
+                    val d1 = (b1 shr 4) and 0x03
+                    val d2 = (b1 and 0x0F).toString(16).uppercase(Locale.US)
+                    dtcCode = "$prefix$d1$d2${String.format(Locale.US, "%02X", b2)}"
+                }
+            }
+            res.put("ok", true)
+            res.put("dtc", dtcCode)
+            parsePidInto("0105", sendCommand(input, output, "020500", 900L).replace("420500", "4105"), res)
+            parsePidInto("010C", sendCommand(input, output, "020C00", 900L).replace("420C00", "410C"), res)
+            parsePidInto("010D", sendCommand(input, output, "020D00", 900L).replace("420D00", "410D"), res)
+            parsePidInto("0104", sendCommand(input, output, "020400", 900L).replace("420400", "4104"), res)
+            res
+        } catch (e: Exception) {
+            res.put("ok", false)
+            res.put("message", e.message ?: "Freeze Frame error")
+            res
+        }
+    }
+
+    private fun peekCanSignals(input: InputStream, output: OutputStream, targetId: String, payload: JSONObject) {
+        try {
+            sendCommand(input, output, "ATH1", 350L)
+            sendCommand(input, output, "ATS1", 350L)
+            if (targetId.length == 3 || targetId.length == 8) {
+                sendCommand(input, output, "ATCRA $targetId", 350L)
+            }
+            while (input.available() > 0) input.read()
+            output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
+            output.flush()
+
+            val sb = StringBuilder()
+            val buf = ByteArray(256)
+            val deadline = System.currentTimeMillis() + 75L
+            var matchedLine: String? = null
+            while (System.currentTimeMillis() < deadline) {
+                val avail = input.available()
+                if (avail > 0) {
+                    val n = input.read(buf, 0, minOf(avail, buf.size))
+                    if (n <= 0) break
+                    sb.append(String(buf, 0, n, Charsets.US_ASCII))
+                    val lines = sb.toString().split('\r', '\n')
+                    for (ln in lines) {
+                        val trimmed = ln.trim().uppercase(Locale.US)
+                        if (trimmed.startsWith(targetId) && trimmed.length > targetId.length + 2) {
+                            matchedLine = trimmed
+                            break
+                        }
+                    }
+                    if (matchedLine != null) break
+                } else {
+                    Thread.sleep(10L)
+                }
+            }
+            output.write("\r".toByteArray(Charsets.US_ASCII))
+            output.flush()
+            Thread.sleep(35L)
+            sendCommand(input, output, "ATPC", 300L)
+            sendCommand(input, output, "ATCRA", 300L)
+            sendCommand(input, output, "ATH0", 300L)
+            sendCommand(input, output, "ATS0", 300L)
+
+            if (matchedLine != null) {
+                val tokens = matchedLine.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (tokens.size > 1 + canTurnByte) {
+                    val bVal = tokens[1 + canTurnByte].toIntOrNull(16)
+                    if (bVal != null) {
+                        val lOn = (bVal and canLeftMask) != 0
+                        val rOn = (bVal and canRightMask) != 0
+                        payload.put("turnLeft", lOn)
+                        payload.put("turnRight", rOn)
+                        payload.put("hazard", lOn && rOn)
+                    }
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 

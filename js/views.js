@@ -85,13 +85,12 @@
     return { heroLabels, heroMidTicks, shiftLeds };
   }
 
-  // Rolling 60s diagnostic history (~5 samples/sec = 300 points)
   const MAX_SAMPLES = 300;
   const graphHistory = [];
   let lastSampleMs = 0;
-  const enabledSeries = { rpm: true, ect: true, volt: true, load: true };
+  const enabledSeries = { rpm: true, ect: true, volt: true, load: true, stft: true };
 
-  function pushGraphSample(nowMs, r, s, c, vNum, l, t) {
+  function pushGraphSample(nowMs, r, s, c, vNum, l, t, stft = 0, ltft = 0, mapKpa = 32) {
     if (nowMs - lastSampleMs < 200) return false;
     lastSampleMs = nowMs;
     graphHistory.push({
@@ -101,17 +100,24 @@
       ect: c,
       volt: Number(vNum.toFixed(2)),
       load: l,
-      tps: t
+      tps: t,
+      stft: Number(stft.toFixed(1)),
+      ltft: Number(ltft.toFixed(1)),
+      mapKpa: Math.round(mapKpa)
     });
     if (graphHistory.length > MAX_SAMPLES) graphHistory.shift();
     return true;
   }
 
-  function renderGraphView(dom, r, c, vNum, l) {
+  function renderGraphView(dom, r, c, vNum, l, stft = 0, mapKpa = 32) {
     dom.gStatRpm.textContent = String(Math.round(r));
     dom.gStatEct.textContent = `${c}°C`;
     dom.gStatVolt.textContent = `${vNum.toFixed(1)}V`;
     dom.gStatLoad.textContent = `${l}%`;
+    if (dom.gStatTrim) {
+      const sign = stft > 0 ? "+" : "";
+      dom.gStatTrim.textContent = `${sign}${stft.toFixed(1)}% / ${Math.round(mapKpa)}`;
+    }
 
     const canvas = dom.diagCanvas;
     if (!canvas) return;
@@ -120,7 +126,6 @@
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Background grid
     ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
     ctx.lineWidth = 1;
     for (let i = 1; i < 5; i++) {
@@ -138,7 +143,8 @@
       { key: "rpm", color: "#f5d061", min: 0, max: 8000 },
       { key: "ect", color: "#fb7185", min: 40, max: 120 },
       { key: "volt", color: "#38bdf8", min: 10.5, max: 15.0 },
-      { key: "load", color: "#34d399", min: 0, max: 100 }
+      { key: "load", color: "#34d399", min: 0, max: 100 },
+      { key: "stft", color: "#c084fc", min: -25, max: 25 }
     ];
 
     specs.forEach(sp => {
@@ -160,14 +166,14 @@
   }
 
   function exportGraphCsv() {
-    const header = "timestamp,rpm,speed_kmh,ect_c,volt,load_pct,tps_pct\n";
+    const header = "timestamp,rpm,speed_kmh,ect_c,volt,load_pct,tps_pct,stft_pct,ltft_pct,map_kpa\n";
     const rows = graphHistory.map(p =>
-      `${new Date(p.ts).toISOString()},${p.rpm},${p.speed},${p.ect},${p.volt},${p.load},${p.tps}`
+      `${new Date(p.ts).toISOString()},${p.rpm},${p.speed},${p.ect},${p.volt},${p.load},${p.tps},${p.stft},${p.ltft},${p.mapKpa}`
     ).join("\n");
     C.downloadTextFile(`obd2-log-${Date.now()}.csv`, header + rows, "text/csv;charset=utf-8");
   }
 
-  function renderTrackView(dom, shiftLeds, r, s, c, v, l, t, gearText, ectStage, isOverSpeed, fuelStr, setText, setClass) {
+  function renderTrackView(dom, shiftLeds, r, s, c, v, l, t, stft, ltft, mapKpa, gearText, ectStage, isOverSpeed, fuelStr, setText, setClass) {
     setText("trkGear", dom.trkGear, gearText);
     setText("trkSpeed", dom.trkSpeed, String(s));
     setClass("trkSpeedCls", dom.trkSpeed, "track-speed" + (isOverSpeed ? " speed-warn" : ""));
@@ -180,6 +186,8 @@
     setText("trkLoad", dom.trkLoad, `${l}%`);
     setText("trkTps", dom.trkTps, `TPS ${t}%`);
     setText("trkFuel", dom.trkFuel, fuelStr);
+    const sSign = stft > 0 ? "+" : "", lSign = ltft > 0 ? "+" : "";
+    setText("trkTrim", dom.trkTrim, `STFT ${sSign}${stft.toFixed(1)}% • LTFT ${lSign}${ltft.toFixed(1)}% • MAP ${Math.round(mapKpa)}kPa`);
     setText("trkShiftInfo", dom.trkShiftInfo, `SHIFT ${C.settings.shiftRpm} RPM`);
 
     const maxScale = Math.max(4000, C.settings.shiftRpm + 500);
@@ -192,6 +200,18 @@
       if (shiftLeds[i].className !== cls) shiftLeds[i].className = cls;
     }
     dom.trackShiftLeds.classList.toggle("shift-flash", r >= C.settings.shiftRpm);
+  }
+
+  function renderStealthView(dom, r, s, c, v, stft, gearText, ectStage, isOverSpeed, setText, setClass) {
+    setText("stlGear", dom.stlGear, gearText);
+    setText("stlSpeed", dom.stlSpeed, String(s));
+    setClass("stlSpeedCls", dom.stlSpeed, "stealth-speed" + (isOverSpeed ? " speed-warn" : ""));
+    setText("stlRpm", dom.stlRpm, `${Math.round(r)} RPM`);
+    setText("stlEct", dom.stlEct, `${c}°C`);
+    setClass("stlEctCls", dom.stlEct, ectStage === "critical" ? "warn-text" : (ectStage === "prewarn" ? "prewarn-text" : (ectStage === "cold" ? "cold-text" : "")));
+    setText("stlVolt", dom.stlVolt, `${v}V`);
+    const sSign = stft > 0 ? "+" : "";
+    setText("stlTrim", dom.stlTrim, `STFT ${sSign}${stft.toFixed(1)}%`);
   }
 
   function renderMiniView(dom, r, s, c, v, gearText, ectStage, setText, setClass) {
@@ -209,6 +229,7 @@
     renderGraphView,
     exportGraphCsv,
     renderTrackView,
+    renderStealthView,
     renderMiniView,
     enabledSeries
   };
