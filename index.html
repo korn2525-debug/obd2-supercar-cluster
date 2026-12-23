@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2.3 - OTA Version Picker &amp; AC8227L Stable (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2.4 - Auto-Fullscreen &amp; Home Mini HUD (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2.3</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2.4</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -74,7 +74,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.3</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.4</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -381,6 +381,23 @@
               <option value="hw">Hardware GPU (ลื่นสุดถ้าจอรองรับ)</option>
             </select>
           </div>
+          <div class="form-field">
+            <label for="setAutoExpandSec">ขยายเต็มจออัตโนมัติเมื่อเปิดแอป</label>
+            <select id="setAutoExpandSec">
+              <option value="0">ปิด</option>
+              <option value="3">3 วินาที</option>
+              <option value="5">5 วินาที (แนะนำ)</option>
+              <option value="10">10 วินาที</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="setAutoMiniOnHome">กดปุ่ม Home แล้วย่อเป็น Mini HUD</label>
+            <select id="setAutoMiniOnHome">
+              <option value="always">ทุกครั้งที่กด Home (แนะนำ)</option>
+              <option value="obd">เฉพาะตอนเชื่อม OBD2 อยู่</option>
+              <option value="off">ปิด</option>
+            </select>
+          </div>
           <label class="form-check">
             <input type="checkbox" id="setAutoNight" />
             <span>เปิดโหมดกลางคืนอัตโนมัติตามเวลา (18:30 – 06:00 น.)</span>
@@ -498,7 +515,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA เลือกเวอร์ชันได้ผ่าน GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.3 (Build 9)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.4 (Build 10)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "โหลดรายการเวอร์ชัน" เพื่อเลือกอัปเดตหรือย้อนรุ่นจาก GitHub Releases</div>
         </div>
         <div class="obd-row">

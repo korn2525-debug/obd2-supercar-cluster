@@ -115,7 +115,7 @@
       const statusLabel = status === "GOOD" ? "แบตปกติ" : (status === "WEAK" ? "เริ่มอ่อน" : "ควรตรวจเช็กแบตเตอรี่");
       recordEvent("crank", `ผลทดสอบสตาร์ท: ${cleanMin.toFixed(1)}V (${statusLabel})`);
       if (status === "BAD" && C.settings.voiceMode !== "chime") {
-        C.audio.speakClusterText(`แจ้งเตือน แรงดันแบตเตอรี่ตอนสตาร์ทตกต่ำกว่าปกติ อยู่ที่ ${cleanMin.toFixed(1)} โวลต์ ควรตรวจเช็กแบตเตอรี่ครับ`);
+        C.audio.speakClusterText(`แจ้งเตือน แรงดันแบตเตอรี่ตอนสตาร์ทตกต่ำกว่าปกติ อยู่ที่ ${cleanMin.toFixed(1)} โวลต์ ควรตรวจเช็กแบตเตอรี่นะคะ`);
       }
       if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
     }

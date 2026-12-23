@@ -62,6 +62,8 @@
       if (!hooks.checkSafetyGate("เมนูตั้งค่า")) return;
       if (dom.setLiteMode) dom.setLiteMode.value = C.settings.liteMode || "auto";
       if (dom.setRenderMode) dom.setRenderMode.value = C.settings.renderMode || "auto";
+      if (dom.setAutoExpandSec) dom.setAutoExpandSec.value = String(C.settings.autoExpandSec);
+      if (dom.setAutoMiniOnHome) dom.setAutoMiniOnHome.value = C.settings.autoMiniOnHome || "always";
       dom.setBootTitle.value = C.settings.bootTitle;
       dom.setGearMode.value = C.settings.gearMode;
       dom.setShiftRpm.value = C.settings.shiftRpm;
@@ -116,6 +118,11 @@
       s.liteMode = (lm === "on" || lm === "off") ? lm : "auto";
       const rm = dom.setRenderMode ? dom.setRenderMode.value : "auto";
       s.renderMode = (rm === "sw" || rm === "hw") ? rm : "auto";
+      if (dom.setAutoExpandSec) s.autoExpandSec = Math.round(C.clamp(dom.setAutoExpandSec.value, 0, 30, 5));
+      if (dom.setAutoMiniOnHome) {
+        const am = dom.setAutoMiniOnHome.value;
+        s.autoMiniOnHome = (am === "off" || am === "obd") ? am : "always";
+      }
       const t = dom.setBootTitle.value.trim();
       s.bootTitle = t ? t.slice(0, 28) : C.DEFAULT_SETTINGS.bootTitle;
       s.gearMode = dom.setGearMode.value === "mt" ? "mt" : "cvt";
@@ -166,10 +173,11 @@
       if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
         try {
           if (typeof window.AndroidOBD.setRenderMode === "function") window.AndroidOBD.setRenderMode(s.renderMode);
+          if (typeof window.AndroidOBD.setAutoMiniOnHome === "function") window.AndroidOBD.setAutoMiniOnHome(s.autoMiniOnHome);
           if (typeof window.AndroidOBD.setPollingMode === "function") window.AndroidOBD.setPollingMode(s.pollingMode);
           if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(s.bootAutoLaunch);
-          if (s.bootAutoLaunch && typeof window.AndroidOBD.hasOverlayPermission === "function" && !window.AndroidOBD.hasOverlayPermission()) {
-            hooks.showToast("⚠ Android 10+: แนะนำเปิดสิทธิ์ \"แสดงทับแอปอื่น\" เพื่อให้ Boot Auto-Launch ทำงาน");
+          if ((s.bootAutoLaunch || s.autoMiniOnHome !== "off") && typeof window.AndroidOBD.hasOverlayPermission === "function" && !window.AndroidOBD.hasOverlayPermission()) {
+            hooks.showToast("⚠ แนะนำเปิดสิทธิ์ \"แสดงทับแอปอื่น\" เพื่อให้ Mini HUD / Boot Auto-Launch ทำงาน");
           }
         } catch {}
       }
@@ -202,7 +210,7 @@
       C.settings.voiceMode = dom.setVoiceMode.value;
       await C.audio.playEvChime("park");
       if (C.settings.voiceMode !== "chime") {
-        C.audio.speakClusterText("ทดสอบระบบเสียงเตือนครับ สภาพรถปกติ พร้อมเดินทางครับ");
+        C.audio.speakClusterText("ทดสอบระบบเสียงเตือนค่ะ สภาพรถปกติ พร้อมเดินทางค่ะ");
       }
       C.settings.voiceMode = prevMode;
     };

@@ -112,5 +112,12 @@ class ElmAndOtaUnitTest {
         assertTrue(ElmParsers.shouldUseSoftwareRender("auto", false, 90, false))
         assertTrue(ElmParsers.shouldUseSoftwareRender("auto", false, 120, true))
         assertFalse(ElmParsers.shouldUseSoftwareRender("auto", false, 120, false))
+
+        assertTrue(ElmParsers.shouldAutoStartOverlayOnHome("always", false, true, false))
+        assertFalse(ElmParsers.shouldAutoStartOverlayOnHome("always", false, false, false))
+        assertFalse(ElmParsers.shouldAutoStartOverlayOnHome("always", true, true, true))
+        assertFalse(ElmParsers.shouldAutoStartOverlayOnHome("obd", false, true, false))
+        assertTrue(ElmParsers.shouldAutoStartOverlayOnHome("obd", true, true, false))
+        assertFalse(ElmParsers.shouldAutoStartOverlayOnHome("off", true, true, false))
     }
 }

@@ -204,6 +204,8 @@
     setShiftRpm: document.getElementById("setShiftRpm"),
     setLiteMode: document.getElementById("setLiteMode"),
     setRenderMode: document.getElementById("setRenderMode"),
+    setAutoExpandSec: document.getElementById("setAutoExpandSec"),
+    setAutoMiniOnHome: document.getElementById("setAutoMiniOnHome"),
     setEctPreWarn: document.getElementById("setEctPreWarn"),
     setEctAlert: document.getElementById("setEctAlert"),
     setSpeedLimit: document.getElementById("setSpeedLimit"),
@@ -435,6 +437,9 @@
         if (typeof window.AndroidOBD.setRenderMode === "function") {
           window.AndroidOBD.setRenderMode(settings.renderMode || "auto");
         }
+        if (typeof window.AndroidOBD.setAutoMiniOnHome === "function") {
+          window.AndroidOBD.setAutoMiniOnHome(settings.autoMiniOnHome || "always");
+        }
         if (typeof window.AndroidOBD.setDisplayThresholds === "function") {
           window.AndroidOBD.setDisplayThresholds(settings.speedCalPct, settings.gearMode, settings.ectPreWarn, settings.ectAlert);
         }
@@ -658,7 +663,7 @@
     }
     if (settings.brakeForgetAlert && !handbrakeActive && (reason === "park" || reason === "shutdown" || reason === "manual")) {
       alerts.push("🅿 ยังไม่ได้ดึงเบรกมือ — ดึงเบรกมือเพื่อความปลอดภัยกันรถไหล");
-      spokenAlerts.push("อย่าลืมดึงเบรกมือด้วยนะครับ");
+      spokenAlerts.push("อย่าลืมดึงเบรกมือ");
     }
     if (idleWatch.sec >= 5) {
       alerts.push(`⏱ จอดติดเครื่องสะสม ${formatDriveTime(idleWatch.sec)} (ใช้เชื้อเพลิง ${idleWatch.fuelL.toFixed(2)} L)`);
@@ -667,23 +672,23 @@
     let speech = "";
     if (settings.voiceMode === "alerts") {
       if (spokenAlerts.length > 0) {
-        speech = "แจ้งเตือนก่อนดับเครื่องครับ " + spokenAlerts.join(" และ ") + " ครับ";
+        speech = "แจ้งเตือนก่อนดับเครื่องค่ะ " + spokenAlerts.join(" และ ") + "นะคะ";
       } else if (reason === "shutdown") {
         speech = isLiveObd
-          ? "ดับเครื่องเรียบร้อย อย่าลืมปิดไฟและถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ"
-          : "ดับเครื่องเรียบร้อย เดินทางปลอดภัยนะครับ";
+          ? "ดับเครื่องเรียบร้อย อย่าลืมปิดไฟและถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะคะ"
+          : "ดับเครื่องเรียบร้อย เดินทางปลอดภัยนะคะ";
       } else if (reason === "manual") {
-        speech = `สภาพรถปกติครับ ทริปนี้วิ่งไป ${tripDist.toFixed(1)} กิโลเมตร พร้อมดับเครื่องยนต์ครับ`;
+        speech = `สภาพรถปกติค่ะ ทริปนี้วิ่งไป ${tripDist.toFixed(1)} กิโลเมตร พร้อมดับเครื่องยนต์ค่ะ`;
       }
     } else if (settings.voiceMode === "full") {
       const mins = Math.max(1, Math.round(driveSec / 60));
       const fuelSpeech = (tripDist >= 0.05 && tripFuel > 0.0001)
         ? (isKml ? ` อัตราสิ้นเปลืองเฉลี่ย ${Math.min(99.9, tripDist / tripFuel).toFixed(1)} กิโลเมตรต่อลิตร` : ` สิ้นเปลืองเฉลี่ย ${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} ลิตรต่อร้อยกิโลเมตร`)
         : "";
-      const prefix = reason === "shutdown" ? "ดับเครื่องแล้วครับ" : "จอดเรียบร้อยแล้วครับ";
+      const prefix = reason === "shutdown" ? "ดับเครื่องแล้วค่ะ" : "จอดเรียบร้อยแล้วค่ะ";
       speech = `${prefix} ทริปนี้ขับไป ${tripDist.toFixed(1)} กิโลเมตร ใช้เวลา ${mins} นาที${fuelSpeech}`;
-      if (spokenAlerts.length > 0) speech += ` แจ้งเตือน ${spokenAlerts.join(" และ ")}`;
-      if (reason === "shutdown" && isLiveObd) speech += " และอย่าลืมถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ";
+      if (spokenAlerts.length > 0) speech += ` แจ้งเตือน ${spokenAlerts.join(" และ ")}ค่ะ`;
+      if (reason === "shutdown" && isLiveObd) speech += " และอย่าลืมถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะคะ";
     }
 
     return {
@@ -863,7 +868,7 @@
         historyCtrl.recordEvent("warmup", `เครื่องยนต์อุ่นพร้อมขับ (${c}°C)`);
         C.audio.playEvChime("warmup");
         if (settings.voiceMode !== "chime") {
-          C.audio.speakClusterText("เครื่องยนต์อุ่นพร้อมใช้งานแล้วครับ");
+          C.audio.speakClusterText("เครื่องยนต์อุ่นพร้อมใช้งานแล้วค่ะ");
         }
       }
 
@@ -907,7 +912,7 @@
             brakeSpokenThisHold = true;
             historyCtrl.recordEvent("brake_drive", `ลืมปลดเบรกมือขณะขับ (${s} km/h)`);
             if (settings.voiceMode !== "chime") {
-              C.audio.speakClusterText("แจ้งเตือน กรุณาปลดเบรกมือด้วยครับ");
+              C.audio.speakClusterText("แจ้งเตือน กรุณาปลดเบรกมือด้วยนะคะ");
             }
           }
         }
@@ -1129,6 +1134,35 @@
   }
 
   let bootTimer = null, sweepTimer1 = null, sweepTimer2 = null;
+  let autoExpandTimer = null, autoExpandUsed = false;
+  function cancelAutoExpand() {
+    if (autoExpandTimer !== null) {
+      clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
+  }
+  function scheduleAutoExpandOnLaunch() {
+    if (autoExpandUsed) return;
+    autoExpandUsed = true;
+    const sec = Math.round(clamp(settings.autoExpandSec, 0, 30, 5));
+    if (sec <= 0) return;
+    if (document.body.classList.contains("clean-mode") || document.body.classList.contains("mini-mode")) return;
+    if (dom.modal.classList.contains("open") || dom.obdModal.classList.contains("open")) return;
+    cancelAutoExpand();
+    showToastMessage(`ขยายเต็มจออัตโนมัติใน ${sec} วิ (แตะหน้าจอเพื่อยกเลิก)`);
+    autoExpandTimer = setTimeout(() => {
+      autoExpandTimer = null;
+      if (!document.body.classList.contains("clean-mode") &&
+          !document.body.classList.contains("mini-mode") &&
+          !dom.modal.classList.contains("open") &&
+          !dom.obdModal.classList.contains("open")) {
+        setCleanMode(true);
+      }
+    }, sec * 1000);
+  }
+  window.addEventListener("pointerdown", cancelAutoExpand, true);
+  window.addEventListener("keydown", cancelAutoExpand, true);
+
   function runSweep(done) {
     if (isBooting) return;
     clearTimeout(sweepTimer1); clearTimeout(sweepTimer2);
@@ -1146,7 +1180,10 @@
     if (!isBooting) return;
     isBooting = false;
     dom.bootOverlay.classList.add("fade-out");
-    runSweep(() => { if (resumeAutoAfterBoot) startAuto(); else stopAuto(); });
+    runSweep(() => {
+      if (resumeAutoAfterBoot) startAuto(); else stopAuto();
+      scheduleAutoExpandOnLaunch();
+    });
   }
   function runBoot() {
     clearTimeout(bootTimer); clearTimeout(sweepTimer1); clearTimeout(sweepTimer2);
@@ -1280,7 +1317,7 @@
       const s = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
       const c = Math.round(curr.ect);
       const v = curr.volt.toFixed(1);
-      C.audio.speakClusterText(`ความเร็ว ${s} กิโลเมตรต่อชั่วโมง ความร้อนน้ำ ${c} องศา แบตเตอรี่ ${v} โวลต์ครับ`);
+      C.audio.speakClusterText(`ความเร็ว ${s} กิโลเมตรต่อชั่วโมง ความร้อนน้ำ ${c} องศา แบตเตอรี่ ${v} โวลต์ค่ะ`);
     } else if (keyName === "toggleNight") {
       dom.btnNight.click();
     }

@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.3";
-  const APP_BUILD = 9;
+  const APP_VERSION = "5.2.4";
+  const APP_BUILD = 10;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -38,6 +38,8 @@
     ambient: "gold",
     liteMode: "auto",
     renderMode: "auto",
+    autoExpandSec: 5,
+    autoMiniOnHome: "always",
     night: false,
     nightDimPct: 55,
     autoNight: false,
@@ -231,6 +233,8 @@
       ambient: AMBIENT_PRESETS[p.ambient] ? p.ambient : DEFAULT_SETTINGS.ambient,
       liteMode: (p.liteMode === "on" || p.liteMode === "off") ? p.liteMode : "auto",
       renderMode: (p.renderMode === "sw" || p.renderMode === "hw") ? p.renderMode : "auto",
+      autoExpandSec: Math.round(clamp(p.autoExpandSec, 0, 30, DEFAULT_SETTINGS.autoExpandSec)),
+      autoMiniOnHome: (p.autoMiniOnHome === "off" || p.autoMiniOnHome === "obd") ? p.autoMiniOnHome : "always",
       night: typeof p.night === "boolean" ? p.night : DEFAULT_SETTINGS.night,
       nightDimPct: Math.round(clamp(p.nightDimPct, 20, 85, DEFAULT_SETTINGS.nightDimPct)),
       autoNight: typeof p.autoNight === "boolean" ? p.autoNight : DEFAULT_SETTINGS.autoNight,

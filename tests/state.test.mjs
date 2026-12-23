@@ -116,4 +116,7 @@ test("compareSemver and classifyReleaseRelation support upgrades, rollbacks, and
   assert.equal(C.classifyReleaseRelation("v5.3.0", "5.2.3"), "newer");
   assert.equal(C.classifyReleaseRelation("v5.2.3", "5.2.3"), "current");
   assert.equal(C.classifyReleaseRelation("v5.2.2", "5.2.3"), "older");
+
+  assert.equal(C.DEFAULT_SETTINGS.autoExpandSec, 5);
+  assert.equal(C.DEFAULT_SETTINGS.autoMiniOnHome, "always");
 });

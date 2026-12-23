@@ -87,6 +87,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     @Volatile private var lastWebError = ""
     @Volatile private var renderMode = "auto"
+    @Volatile private var autoMiniOnHome = "always"
+    @Volatile private var suppressAutoMiniOnce = false
+    @Volatile private var isObdConnected = false
     @Volatile private var activeLayer = "hw"
     @Volatile private var rendererCrashed = false
     private var renderRecoveryCount = 0
@@ -188,8 +191,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (_: Exception) {
         }
-        renderMode = getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_RENDER_MODE, "auto") ?: "auto"
+        val prefs = getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+        renderMode = prefs.getString(KEY_RENDER_MODE, "auto") ?: "auto"
+        autoMiniOnHome = prefs.getString(KEY_AUTO_MINI_HOME, "always") ?: "always"
         enableImmersiveFullscreen()
 
         assetLoader = WebViewAssetLoader.Builder()
@@ -199,7 +203,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         bluetoothAdapter = btManager?.adapter
         elmClient = Elm327Client(bluetoothAdapter, this)
-        otaUpdater = OtaUpdater(this) { status ->
+        otaUpdater = OtaUpdater(
+            activity = this,
+            onBeforeExternalActivity = { suppressAutoMiniOnce = true }
+        ) { status ->
             evalJs("window.OBD2Cluster && window.OBD2Cluster.onOtaStatus($status)")
         }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -328,6 +335,37 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         wv.loadUrl("${ASSET_BASE_URL}index.html")
     }
 
+    override fun onResume() {
+        super.onResume()
+        suppressAutoMiniOnce = false
+        if (OverlayHudService.activeInstance != null) {
+            try {
+                stopService(Intent(this, OverlayHudService::class.java))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val wasSuppressed = suppressAutoMiniOnce
+        suppressAutoMiniOnce = false
+        val hasPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(this)
+        } else true
+        if (!ElmParsers.shouldAutoStartOverlayOnHome(autoMiniOnHome, isObdConnected, hasPerm, wasSuppressed)) {
+            return
+        }
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, OverlayHudService::class.java)
+            )
+            mainHandler.postDelayed({ pushOverlayTelemetry() }, 180L)
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enableImmersiveFullscreen()
@@ -425,6 +463,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private fun ensureBluetoothPermissions(requestIfMissing: Boolean): Boolean {
         if (hasCoreBtPermissions()) return true
         if (requestIfMissing) {
+            suppressAutoMiniOnce = true
             ActivityCompat.requestPermissions(this, requiredBtPermissions(), REQ_BT_PERMS)
         }
         return false
@@ -768,6 +807,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     }
 
     override fun onStatus(status: JSONObject) {
+        val st = status.optString("state", "")
+        if (st == "connected") isObdConnected = true
+        else if (st == "disconnected" || st == "error") isObdConnected = false
         evalJs("window.OBD2Cluster && window.OBD2Cluster.onStatus($status)")
     }
 
@@ -970,6 +1012,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         fun openBluetoothSettings() {
             runOnUiThread {
                 try {
+                    suppressAutoMiniOnce = true
                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                 } catch (_: Exception) {
                 }
@@ -980,6 +1023,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         fun openLocationSettings() {
             runOnUiThread {
                 try {
+                    suppressAutoMiniOnce = true
                     startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 } catch (_: Exception) {
                 }
@@ -1122,10 +1166,25 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
 
         @JavascriptInterface
+        fun setAutoMiniOnHome(mode: String) {
+            val clean = when (mode.lowercase(Locale.US)) {
+                "off" -> "off"
+                "obd" -> "obd"
+                else -> "always"
+            }
+            autoMiniOnHome = clean
+            getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_AUTO_MINI_HOME, clean)
+                .apply()
+        }
+
+        @JavascriptInterface
         fun requestOverlayPermission() {
             runOnUiThread {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
                     try {
+                        suppressAutoMiniOnce = true
                         val intent = Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             Uri.parse("package:$packageName")
@@ -1184,6 +1243,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     companion object {
         private const val ASSET_BASE_URL = "https://appassets.androidplatform.net/assets/"
         private const val KEY_RENDER_MODE = "render_mode"
+        private const val KEY_AUTO_MINI_HOME = "auto_mini_on_home"
         private const val REQ_BT_PERMS = 1001
         private const val REQ_GPS_PERMS = 1002
     }

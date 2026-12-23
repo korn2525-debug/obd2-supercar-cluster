@@ -223,6 +223,20 @@ object ElmParsers {
         }
     }
 
+    fun shouldAutoStartOverlayOnHome(
+        mode: String?,
+        isObdConnected: Boolean,
+        hasOverlayPerm: Boolean,
+        suppressed: Boolean
+    ): Boolean {
+        if (suppressed || !hasOverlayPerm) return false
+        return when (mode?.lowercase(Locale.US)) {
+            "off" -> false
+            "obd" -> isObdConnected
+            else -> true
+        }
+    }
+
     fun extractChromeMajorVersion(versionName: String?): Int {
         if (versionName.isNullOrBlank()) return 0
         val head = versionName.trim().substringBefore('.')

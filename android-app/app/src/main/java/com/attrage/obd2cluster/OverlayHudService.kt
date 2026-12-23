@@ -268,6 +268,10 @@ class OverlayHudService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val prefs = getSharedPreferences(BootReceiver.PREFS_NAME, MODE_PRIVATE)
+        val savedX = prefs.getInt(KEY_OVERLAY_X, dp(18))
+        val savedY = prefs.getInt(KEY_OVERLAY_Y, dp(18))
+
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -276,14 +280,16 @@ class OverlayHudService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(18)
-            y = dp(18)
+            x = savedX
+            y = savedY
         }
 
         var initialX = 0
         var initialY = 0
         var touchX = 0f
         var touchY = 0f
+        var moved = false
+        val tapSlop = dp(10)
         container.setOnTouchListener(object : View.OnTouchListener {
             override fun onTouch(v: View?, event: MotionEvent): Boolean {
                 when (event.actionMasked) {
@@ -292,14 +298,40 @@ class OverlayHudService : Service() {
                         initialY = lp.y
                         touchX = event.rawX
                         touchY = event.rawY
+                        moved = false
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        lp.x = initialX + (event.rawX - touchX).toInt()
-                        lp.y = initialY + (event.rawY - touchY).toInt()
-                        try {
-                            wm.updateViewLayout(container, lp)
-                        } catch (_: Exception) {
+                        val dx = (event.rawX - touchX).toInt()
+                        val dy = (event.rawY - touchY).toInt()
+                        if (kotlin.math.abs(dx) > tapSlop || kotlin.math.abs(dy) > tapSlop) {
+                            moved = true
+                        }
+                        if (moved) {
+                            lp.x = initialX + dx
+                            lp.y = initialY + dy
+                            try {
+                                wm.updateViewLayout(container, lp)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (moved) {
+                            prefs.edit()
+                                .putInt(KEY_OVERLAY_X, lp.x)
+                                .putInt(KEY_OVERLAY_Y, lp.y)
+                                .apply()
+                        } else {
+                            val i = Intent(this@OverlayHudService, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            }
+                            try {
+                                startActivity(i)
+                            } catch (_: Exception) {
+                            }
+                            stopSelf()
                         }
                         return true
                     }
@@ -360,6 +392,8 @@ class OverlayHudService : Service() {
     companion object {
         private const val CHANNEL_ID = "obd2_overlay_channel"
         private const val NOTIF_ID = 5201
+        private const val KEY_OVERLAY_X = "overlay_pos_x"
+        private const val KEY_OVERLAY_Y = "overlay_pos_y"
 
         @Volatile
         var activeInstance: OverlayHudService? = null
