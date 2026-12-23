@@ -833,6 +833,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         evalJs("window.OBD2Cluster && window.OBD2Cluster.onCanSnapshot(${JSONObject.quote(tag)}, $frames)")
     }
 
+    override fun onCapabilityScan(report: JSONObject) {
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onCapabilityScan($report)")
+    }
+
     private fun requestAudioDuck() {
         val am = audioManager ?: return
         try {
@@ -1129,6 +1133,11 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         @JavascriptInterface
         fun captureCanSnapshot(tag: String) {
             elmClient.captureCanSnapshot(tag)
+        }
+
+        @JavascriptInterface
+        fun requestCapabilityScan() {
+            elmClient.requestCapabilityScan()
         }
 
         @JavascriptInterface

@@ -11,8 +11,8 @@ android {
         applicationId = "com.attrage.obd2cluster"
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "5.2.4"
+        versionCode = 11
+        versionName = "5.2.5"
     }
 
     buildFeatures {

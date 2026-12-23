@@ -120,4 +120,29 @@ class ElmAndOtaUnitTest {
         assertTrue(ElmParsers.shouldAutoStartOverlayOnHome("obd", true, true, false))
         assertFalse(ElmParsers.shouldAutoStartOverlayOnHome("off", true, true, false))
     }
+
+    @Test
+    fun parsesSupportedPidBitmaskAndCapabilitySamples() {
+        // 0xBE1FA813 -> bits: 01,03,04,05,06,07,0C,0D,0E,0F,10,11,13,15,1C,1F,20
+        val pids = ElmParsers.parseSupportedPidBitmask("0100", "4100BE1FA813")
+        assertTrue(pids.contains("0101"))
+        assertTrue(pids.contains("0105"))
+        assertTrue(pids.contains("010C"))
+        assertTrue(pids.contains("010D"))
+        assertTrue(pids.contains("010F"))
+        assertTrue(pids.contains("0111"))
+        assertTrue(pids.contains("0120"))
+        assertFalse(pids.contains("0102"))
+
+        // Multi-ECU union
+        val multi = ElmParsers.parseSupportedPidBitmask("0120", "412080000001\n412000020000")
+        assertEquals(listOf("0121", "012F", "0140"), multi)
+
+        // Live sample formatting
+        assertEquals("MIL OFF (0 DTC)", ElmParsers.formatCapabilityPidSample("0101", "410100076500"))
+        assertEquals("MIL ON (2 DTC)", ElmParsers.formatCapabilityPidSample("0101", "410182076500"))
+        assertEquals("38°C", ElmParsers.formatCapabilityPidSample("010F", "410F4E"))
+        assertEquals("13.85V", ElmParsers.formatCapabilityPidSample("0142", "4142361A"))
+        assertEquals("75%", ElmParsers.formatCapabilityPidSample("012F", "412FBF"))
+    }
 }

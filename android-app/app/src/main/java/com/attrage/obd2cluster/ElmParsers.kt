@@ -242,4 +242,78 @@ object ElmParsers {
         val head = versionName.trim().substringBefore('.')
         return head.toIntOrNull() ?: 0
     }
+
+    /**
+     * Decodes OBD-II Mode 01 supported PID bitmask responses (0100, 0120, 0140, 0160, 0180).
+     * Unions across multiple responding ECUs (e.g., ECM + TCM) and returns sorted "01XX" strings.
+     */
+    fun parseSupportedPidBitmask(basePid: String, raw: String): List<String> {
+        val cleanPid = basePid.trim().uppercase(Locale.US)
+        if (cleanPid.length != 4 || !cleanPid.startsWith("01")) return emptyList()
+        val baseNum = cleanPid.substring(2).toIntOrNull(16) ?: return emptyList()
+        val expectedHeader = "41" + cleanPid.substring(2)
+        val hexOnly = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F\n]"), "")
+        val lines = hexOnly.split('\n').filter { it.isNotEmpty() }
+        val found = LinkedHashSet<Int>()
+
+        for (line in lines) {
+            var start = 0
+            while (true) {
+                val idx = line.indexOf(expectedHeader, start)
+                if (idx < 0) break
+                val data = line.substring(idx + expectedHeader.length)
+                if (data.length >= 8) {
+                    val mask = data.substring(0, 8).toLongOrNull(16)
+                    if (mask != null) {
+                        for (bit in 0 until 32) {
+                            if (((mask ushr (31 - bit)) and 1L) != 0L) {
+                                found.add(baseNum + bit + 1)
+                            }
+                        }
+                    }
+                }
+                start = idx + expectedHeader.length
+            }
+        }
+        return found.sorted().map { String.format(Locale.US, "01%02X", it) }
+    }
+
+    /**
+     * Formats a single-line human-readable sample for common Mode 01 PIDs in capability scans.
+     */
+    fun formatCapabilityPidSample(pid: String, raw: String): String {
+        val cleanPid = pid.trim().uppercase(Locale.US)
+        if (cleanPid.length != 4 || !cleanPid.startsWith("01")) return ""
+        val expectedHeader = "41" + cleanPid.substring(2)
+        val hexOnly = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F\n]"), "")
+        val line = hexOnly.split('\n').firstOrNull { it.contains(expectedHeader) } ?: return ""
+        val data = line.substring(line.indexOf(expectedHeader) + expectedHeader.length)
+        val a = if (data.length >= 2) data.substring(0, 2).toIntOrNull(16) else null
+        val b = if (data.length >= 4) data.substring(2, 4).toIntOrNull(16) else null
+        if (a == null) return ""
+
+        return when (cleanPid) {
+            "0101" -> {
+                val mil = (a and 0x80) != 0
+                val cnt = a and 0x7F
+                if (mil) "MIL ON ($cnt DTC)" else "MIL OFF ($cnt DTC)"
+            }
+            "0104" -> String.format(Locale.US, "%.0f%%", (a * 100.0) / 255.0)
+            "0105" -> "${a - 40}°C"
+            "0106", "0107" -> String.format(Locale.US, "%.1f%%", ((a - 128) * 100.0) / 128.0)
+            "010B" -> "$a kPa"
+            "010C" -> if (b != null) "${((a * 256) + b) / 4} RPM" else ""
+            "010D" -> "$a km/h"
+            "010E" -> String.format(Locale.US, "%.1f°", (a / 2.0) - 64.0)
+            "010F" -> "${a - 40}°C"
+            "0111" -> String.format(Locale.US, "%.0f%%", (a * 100.0) / 255.0)
+            "011F" -> if (b != null) "${(a * 256) + b} s" else ""
+            "012F" -> String.format(Locale.US, "%.0f%%", (a * 100.0) / 255.0)
+            "0133" -> "$a kPa"
+            "0142" -> if (b != null) String.format(Locale.US, "%.2fV", ((a * 256) + b) / 1000.0) else ""
+            "0146" -> "${a - 40}°C"
+            "015C" -> "${a - 40}°C"
+            else -> data.take(8)
+        }
+    }
 }

@@ -35,12 +35,14 @@ class Elm327Client(
         fun onVehicleInfo(info: JSONObject)
         fun onFreezeFrame(info: JSONObject)
         fun onCanSnapshot(tag: String, frames: JSONArray)
+        fun onCapabilityScan(report: JSONObject)
     }
 
     private val sessionGen = AtomicLong(0L)
     private val pendingDtcAction = AtomicReference<String?>(null)
     private val pendingVinRequest = AtomicBoolean(false)
     private val pendingSnapshotTag = AtomicReference<String?>(null)
+    private val pendingCapabilityScan = AtomicBoolean(false)
     private val snifferActive = AtomicBoolean(false)
     private val snifferFilter = AtomicReference("")
     private val pollingMode = AtomicReference("normal")
@@ -109,6 +111,10 @@ class Elm327Client(
         pendingSnapshotTag.set(tag.trim().ifEmpty { "snap" })
     }
 
+    fun requestCapabilityScan() {
+        pendingCapabilityScan.set(true)
+    }
+
     fun setPollingMode(mode: String) {
         val norm = when (mode.lowercase(Locale.US)) {
             "fast" -> "fast"
@@ -153,6 +159,7 @@ class Elm327Client(
         pendingDtcAction.set(null)
         pendingVinRequest.set(false)
         pendingSnapshotTag.set(null)
+        pendingCapabilityScan.set(false)
         val oldThread = workerThread
         workerThread = null
         closeQuietly(activeCloseable)
@@ -385,6 +392,14 @@ class Elm327Client(
             if (snapTag != null) {
                 val snapFrames = captureSnapshotBurst(gen, input, output, 1600L)
                 listener.onCanSnapshot(snapTag, snapFrames)
+            }
+
+            if (pendingCapabilityScan.getAndSet(false)) {
+                val capReport = runCapabilityScan(gen, input, output, protocol, bootVin)
+                listener.onCapabilityScan(capReport)
+                windowStartMs = System.currentTimeMillis()
+                framesInWindow = 0
+                emptyCycles = 0
             }
 
             if (pollingDirty.getAndSet(false)) {
@@ -778,6 +793,133 @@ class Elm327Client(
         } catch (_: Exception) {
         }
         return frames
+    }
+
+    private fun runCapabilityScan(
+        gen: Long,
+        input: InputStream,
+        output: OutputStream,
+        protocol: String,
+        cachedVin: String
+    ): JSONObject {
+        val report = JSONObject()
+        val supported = LinkedHashSet<String>()
+        val samples = JSONObject()
+        val cvtProbe = JSONObject()
+        val canIds = LinkedHashSet<String>()
+        var canBufferFull = false
+        var totalCanFrames = 0
+
+        try {
+            // 1) Scan OBD-II Mode 01 supported PID bitmasks (0100..0180)
+            val blocks = listOf("0100", "0120", "0140", "0160", "0180")
+            for (i in blocks.indices) {
+                val basePid = blocks[i]
+                if (i > 0 && !supported.contains(basePid)) break
+                val raw = sendCommand(input, output, basePid, 1400L)
+                val decoded = ElmParsers.parseSupportedPidBitmask(basePid, raw)
+                supported.addAll(decoded)
+            }
+
+            // 2) Sample useful supported Mode 01 PIDs once
+            val sampleCandidates = listOf(
+                "0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D",
+                "010E", "010F", "0111", "011F", "012F", "0133", "0142", "0146", "015C"
+            )
+            for (pid in sampleCandidates) {
+                if (sessionGen.get() != gen) break
+                if (supported.contains(pid)) {
+                    val raw = sendCommand(input, output, pid, 800L)
+                    val valStr = ElmParsers.formatCapabilityPidSample(pid, raw)
+                    if (valStr.isNotEmpty()) {
+                        samples.put(pid, valStr)
+                    }
+                }
+            }
+
+            // 3) Probe Mitsubishi / JATCO CVT7 TCM (header 7E1, Mode 21)
+            try {
+                sendCommand(input, output, "ATSH 7E1", 500L)
+                for (cmd in listOf("2101", "2110")) {
+                    if (sessionGen.get() != gen) break
+                    val raw = sendCommand(input, output, cmd, 950L)
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .take(120)
+                    cvtProbe.put(cmd, raw.ifEmpty { "NO RESPONSE" })
+                }
+            } finally {
+                try {
+                    sendCommand(input, output, "ATSH 7DF", 500L)
+                } catch (_: Exception) {
+                }
+            }
+
+            // 4) Quick passive CAN Bus ID scan (900ms ATMA burst)
+            try {
+                sendCommand(input, output, "ATH1", 400L)
+                sendCommand(input, output, "ATS1", 400L)
+                while (input.available() > 0) input.read()
+                output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
+                output.flush()
+
+                val sb = StringBuilder()
+                val buf = ByteArray(512)
+                val deadline = System.currentTimeMillis() + 900L
+                while (sessionGen.get() == gen && System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted) {
+                    val avail = input.available()
+                    if (avail > 0) {
+                        val n = input.read(buf, 0, minOf(avail, buf.size))
+                        if (n <= 0) break
+                        val chunk = String(buf, 0, n, Charsets.US_ASCII)
+                        for (ch in chunk) {
+                            if (ch == '\r' || ch == '\n' || ch == '>') {
+                                val ln = sb.toString().trim().uppercase(Locale.US)
+                                sb.setLength(0)
+                                if (ln.contains("BUFFER FULL")) {
+                                    canBufferFull = true
+                                } else if (ln.isNotEmpty() && ln != "ATMA" && ln != "OK" && !ln.contains("STOPPED")) {
+                                    val tok = ln.substringBefore(' ').trim()
+                                    if (tok.matches(Regex("^[0-9A-F]{3}$")) || tok.matches(Regex("^[0-9A-F]{8}$"))) {
+                                        canIds.add(tok)
+                                        totalCanFrames++
+                                    }
+                                }
+                            } else {
+                                sb.append(ch)
+                            }
+                        }
+                    } else {
+                        if (!sleepInterruptibly(gen, 15L)) break
+                    }
+                }
+            } finally {
+                try {
+                    output.write("\r".toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    sleepInterruptibly(gen, 45L)
+                    sendCommand(input, output, "ATPC", 350L)
+                    sendCommand(input, output, "ATH0", 350L)
+                    sendCommand(input, output, "ATS0", 350L)
+                    sendCommand(input, output, "ATL0", 350L)
+                } catch (_: Exception) {
+                }
+            }
+
+            report.put("ok", true)
+            report.put("protocol", protocol)
+            report.put("vin", cachedVin)
+            report.put("supportedPids", JSONArray(supported.toList()))
+            report.put("samples", samples)
+            report.put("cvtProbe", cvtProbe)
+            report.put("canIds", JSONArray(canIds.sorted()))
+            report.put("canBufferFull", canBufferFull)
+            report.put("totalCanFrames", totalCanFrames)
+        } catch (e: Exception) {
+            report.put("ok", false)
+            report.put("message", e.message ?: "Capability scan error")
+        }
+        return report
     }
 
     private fun emitStatus(

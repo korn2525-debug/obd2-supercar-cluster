@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2.4 - Auto-Fullscreen &amp; Home Mini HUD (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2.5 - Vehicle Capability &amp; CAN Signal Scanner (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2.4</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2.5</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -74,7 +74,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.4</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.5</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -515,7 +515,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA เลือกเวอร์ชันได้ผ่าน GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.4 (Build 10)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.5 (Build 11)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "โหลดรายการเวอร์ชัน" เพื่อเลือกอัปเดตหรือย้อนรุ่นจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -608,7 +608,18 @@
       </div>
 
       <div class="tab-pane" id="otab_sniffer">
-        <div class="obd-status-sub">ดักฟังเฟรม CAN ดิบ (ATMA / ATCRA) เพื่อหา CAN ID ของไฟเลี้ยวหรือเกียร์ CVT</div>
+        <div class="can-map-box" style="margin-bottom:6px;">
+          <div class="obd-row" style="justify-content:space-between;">
+            <span class="obd-section-title">🔎 สแกนความสามารถรถ (OBD-II PID + CVT 7E1 + CAN Bus)</span>
+            <div class="obd-row">
+              <button type="button" class="btn btn-accent" id="btnScanCapabilities">🔎 สแกน PID &amp; CAN รถคันนี้</button>
+              <button type="button" class="btn btn-dark" id="btnExportCapReport">💾 ส่งออกรายงาน (.txt)</button>
+            </div>
+          </div>
+          <div class="can-log-box" id="capScanBox" style="max-height:110px;">กด "🔎 สแกน PID &amp; CAN รถคันนี้" หลังต่อ OBD2 เพื่อตรวจว่า ECU / เกียร์ CVT / CAN Bus ของรถส่งค่าอะไรออกมาใช้ได้บ้าง</div>
+        </div>
+
+        <div class="obd-status-sub">ดักฟังเฟรม CAN ดิบ (ATMA / ATCRA) เพื่อหา CAN ID ของประตู ไฟหน้า ไฟเลี้ยว หรือเกียร์ CVT</div>
         <div class="obd-row">
           <input type="text" id="canFilterInput" maxlength="8" placeholder="CAN ID เช่น 218 หรือ 312 (เว้นว่าง=ทั้งหมด)" />
           <button type="button" class="btn btn-accent" id="btnStartSniff">📡 เริ่มสแกน</button>
@@ -644,9 +655,14 @@
           </div>
           <div class="obd-row" style="border-top:1px solid #1e293b; padding-top:6px;">
             <select id="canWizardTarget" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:7px;padding:5px 8px;font-size:12px;">
-              <option value="brake">เทียบหา CAN ID: เบรกมือ (P)</option>
+              <option value="door">เทียบหา CAN ID: ประตูเปิด (Door)</option>
+              <option value="headlight">เทียบหา CAN ID: ไฟหน้า / ไฟหรี่</option>
+              <option value="highbeam">เทียบหา CAN ID: ไฟสูง (High Beam)</option>
               <option value="turnL">เทียบหา CAN ID: ไฟเลี้ยวซ้าย</option>
               <option value="turnR">เทียบหา CAN ID: ไฟเลี้ยวขวา</option>
+              <option value="brake">เทียบหา CAN ID: เบรกมือ (P)</option>
+              <option value="brakePedal">เทียบหา CAN ID: แป้นเบรก (Brake Pedal)</option>
+              <option value="gear">เทียบหา CAN ID: ตำแหน่งเกียร์ (P/R/N/D/L)</option>
             </select>
             <button type="button" class="btn btn-dark" id="btnStartCanWizard">🔎 ขั้น 1/2: เก็บค่าปกติ</button>
             <span class="obd-status-sub" id="canWizardStatus">ช่วยเทียบหาบิตเปลี่ยนค่าอัตโนมัติ</span>

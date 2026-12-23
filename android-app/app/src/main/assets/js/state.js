@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.4";
-  const APP_BUILD = 10;
+  const APP_VERSION = "5.2.5";
+  const APP_BUILD = 11;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -118,6 +118,103 @@
   };
 
   const SLIDER_KEYS = ["Rpm", "Speed", "Ect", "Volt", "Load", "Tps"];
+
+  const OBD_PID_CATALOG = {
+    "0101": "สถานะไฟเครื่อง (MIL / DTC)",
+    "0103": "สถานะระบบจ่ายน้ำมัน",
+    "0104": "ภาระเครื่องยนต์ (Engine Load)",
+    "0105": "อุณหภูมิน้ำหล่อเย็น (ECT)",
+    "0106": "Short-Term Fuel Trim (STFT)",
+    "0107": "Long-Term Fuel Trim (LTFT)",
+    "010B": "แรงดันท่อไอดี (MAP)",
+    "010C": "รอบเครื่องยนต์ (RPM)",
+    "010D": "ความเร็วรถ (Speed)",
+    "010E": "องศาไฟจุดระเบิด (Timing)",
+    "010F": "อุณหภูมิอากาศเข้า (IAT)",
+    "0110": "อัตราไหลอากาศ (MAF)",
+    "0111": "ตำแหน่งลิ้นเร่ง (TPS)",
+    "011F": "เวลาติดเครื่อง (Runtime)",
+    "0121": "ระยะทางตั้งแต่ไฟโชว์",
+    "012F": "ระดับน้ำมันในถัง (Fuel Level)",
+    "0131": "ระยะทางตั้งแต่ลบโค้ด",
+    "0133": "ความดันบรรยากาศ (Baro)",
+    "0142": "แรงดันไฟกล่อง ECU",
+    "0145": "ตำแหน่งลิ้นเร่งสัมพัทธ์",
+    "0146": "อุณหภูมิอากาศภายนอก (Ambient)",
+    "015C": "อุณหภูมิน้ำมันเครื่อง (Oil Temp)"
+  };
+
+  const CAN_WIZARD_TARGETS = {
+    door:       { label: "ประตูเปิด (Door)", basePrompt: "ปิดประตูทุกบานให้สนิท", activePrompt: "เปิดประตูฝั่งคนขับค้างไว้" },
+    headlight:  { label: "ไฟหน้า / ไฟหรี่ (Headlight)", basePrompt: "ปิดไฟหน้าและไฟหรี่ทั้งหมด", activePrompt: "เปิดไฟหน้าค้างไว้" },
+    highbeam:   { label: "ไฟสูง (High Beam)", basePrompt: "ปิดไฟสูง", activePrompt: "เปิด/ดึงไฟสูงค้างไว้" },
+    turnL:      { label: "ไฟเลี้ยวซ้าย (Turn Left)", basePrompt: "ปิดไฟเลี้ยวทุกดวง", activePrompt: "เปิดไฟเลี้ยวซ้ายค้างไว้" },
+    turnR:      { label: "ไฟเลี้ยวขวา (Turn Right)", basePrompt: "ปิดไฟเลี้ยวทุกดวง", activePrompt: "เปิดไฟเลี้ยวขวาค้างไว้" },
+    brake:      { label: "เบรกมือ (Handbrake P)", basePrompt: "ปลดเบรกมือลงสุด", activePrompt: "ดึงเบรกมือขึ้นสุดค้างไว้" },
+    brakePedal: { label: "แป้นเบรก (Brake Pedal)", basePrompt: "ปล่อยเท้าจากแป้นเบรก", activePrompt: "เหยียบแป้นเบรกค้างไว้" },
+    gear:       { label: "ตำแหน่งเกียร์ (P/R/N/D/L)", basePrompt: "เข้าเกียร์ P ปกติ", activePrompt: "เลื่อนไปเกียร์ R หรือ D ค้างไว้" }
+  };
+
+  function formatCapabilityReportText(capReport, wizardFindings) {
+    const lines = [
+      "=== OBD2 SUPERCAR CLUSTER — VEHICLE CAPABILITY REPORT ===",
+      `App Version: v${APP_VERSION} (Build ${APP_BUILD})`,
+      `Generated: ${new Date().toISOString()}`
+    ];
+    if (capReport && typeof capReport === "object") {
+      lines.push(`Protocol: ${capReport.protocol || "UNKNOWN"}`);
+      lines.push(`VIN: ${capReport.vin || "N/A"}`);
+      lines.push("");
+      const pids = Array.isArray(capReport.supportedPids) ? capReport.supportedPids : [];
+      const samples = capReport.samples && typeof capReport.samples === "object" ? capReport.samples : {};
+      lines.push(`[1] OBD-II MODE 01 SUPPORTED PIDS (${pids.length}):`);
+      if (pids.length === 0) {
+        lines.push("  (ยังไม่มีข้อมูล หรือรถไม่ตอบกลับ 0100)");
+      } else {
+        pids.forEach(pid => {
+          const desc = OBD_PID_CATALOG[pid] || "Standard PID";
+          const val = samples[pid] ? ` => ${samples[pid]}` : "";
+          lines.push(`  - ${pid}: ${desc}${val}`);
+        });
+      }
+      lines.push("");
+      lines.push("[2] MITSUBISHI / JATCO CVT7 PROBE (Header 7E1):");
+      const cvt = capReport.cvtProbe && typeof capReport.cvtProbe === "object" ? capReport.cvtProbe : {};
+      const cvtKeys = Object.keys(cvt);
+      if (cvtKeys.length === 0) {
+        lines.push("  (ไม่ได้ทดสอบ)");
+      } else {
+        cvtKeys.forEach(k => lines.push(`  - ${k}: ${cvt[k]}`));
+      }
+      lines.push("");
+      const ids = Array.isArray(capReport.canIds) ? capReport.canIds : [];
+      lines.push(`[3] PASSIVE CAN BUS CHECK (${ids.length} unique IDs, ${capReport.totalCanFrames || 0} frames, bufferFull=${Boolean(capReport.canBufferFull)}):`);
+      lines.push(ids.length > 0 ? `  IDs: ${ids.join(", ")}` : "  (ไม่พบเฟรม CAN หรือ ELM327 ไม่รองรับ ATMA)");
+    } else {
+      lines.push("(ยังไม่ได้รันสแกน OBD-II PID / CVT / CAN)");
+    }
+
+    const wf = wizardFindings && typeof wizardFindings === "object" ? wizardFindings : {};
+    const wfKeys = Object.keys(wf);
+    lines.push("");
+    lines.push(`[4] CAN COMPARE WIZARD FINDINGS (${wfKeys.length}):`);
+    if (wfKeys.length === 0) {
+      lines.push("  (ยังไม่ได้เทียบสัญญาณประตู/ไฟหน้า/ไฟเลี้ยว/เกียร์)");
+    } else {
+      wfKeys.forEach(k => {
+        const meta = CAN_WIZARD_TARGETS[k];
+        const title = meta ? meta.label : k;
+        const cands = Array.isArray(wf[k]) ? wf[k] : [];
+        if (cands.length === 0) {
+          lines.push(`  - ${title}: ไม่พบบิตที่เปลี่ยนค่า`);
+        } else {
+          const top = cands.slice(0, 3).map(c => `ID=${c.id} Byte=${c.byteIdx} Mask=${c.maskHex} (${c.hits}/${c.total})`).join(" | ");
+          lines.push(`  - ${title}: ${top}`);
+        }
+      });
+    }
+    return lines.join("\n");
+  }
 
   function clamp(v, min, max, fb) {
     const n = Number(v);
@@ -537,6 +634,9 @@
     DEFAULT_CRANK,
     AMBIENT_PRESETS,
     SLIDER_KEYS,
+    OBD_PID_CATALOG,
+    CAN_WIZARD_TARGETS,
+    formatCapabilityReportText,
     clamp,
     damp,
     clearElement,

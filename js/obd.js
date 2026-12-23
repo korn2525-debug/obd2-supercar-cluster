@@ -16,6 +16,8 @@
   let otaReleasesCache = [];
   let wizardStep = "idle";
   let wizardBaseFrames = [];
+  let lastCapReport = null;
+  const wizardFindings = {};
 
   function initObd(dom, hooks) {
     function updateObdUiState(state, mainMsg, subMsg) {
@@ -394,49 +396,71 @@
     };
 
     function applyWizardCandidates(candidates) {
+      const tgt = dom.canWizardTarget.value;
+      const meta = (C.CAN_WIZARD_TARGETS && C.CAN_WIZARD_TARGETS[tgt]) || { label: tgt };
+      wizardFindings[tgt] = Array.isArray(candidates) ? candidates.slice(0, 5) : [];
       if (!candidates || candidates.length === 0) {
-        dom.canWizardStatus.textContent = "ไม่พบบิตที่เปลี่ยนค่าชัด — ลองสแกนใหม่อีกครั้ง";
+        dom.canWizardStatus.textContent = `[${meta.label}] ไม่พบบิตที่เปลี่ยนค่าชัด — ลองสแกนใหม่ หรืออาจไม่ได้ส่งผ่านพอร์ต OBD-II`;
         return;
       }
       const best = candidates[0];
-      const tgt = dom.canWizardTarget.value;
+      let autoSaved = false;
       if (tgt === "brake") {
         dom.canBrakeId.value = best.id;
         dom.canBrakeByte.value = String(best.byteIdx);
         dom.canBrakeMask.value = best.maskHex;
+        autoSaved = true;
       } else if (tgt === "turnL") {
         dom.canTurnId.value = best.id;
         dom.canTurnByte.value = String(best.byteIdx);
         dom.canLeftMask.value = best.maskHex;
+        autoSaved = true;
       } else if (tgt === "turnR") {
         dom.canTurnId.value = best.id;
         dom.canTurnByte.value = String(best.byteIdx);
         dom.canRightMask.value = best.maskHex;
+        autoSaved = true;
+      } else if (tgt === "gear") {
+        dom.canGearId.value = best.id;
+        dom.canGearByte.value = String(best.byteIdx);
+        autoSaved = true;
       }
-      dom.canMapEnabled.checked = true;
-      dom.btnSaveCanMap.click();
-      dom.canWizardStatus.textContent = `สำเร็จ! พบ ID ${best.id} Byte ${best.byteIdx} Mask ${best.maskHex} (บันทึกแล้ว)`;
+      if (autoSaved) {
+        dom.canMapEnabled.checked = true;
+        dom.btnSaveCanMap.click();
+      }
+      dom.canWizardStatus.textContent = `พบ [${meta.label}] → ID ${best.id} Byte ${best.byteIdx} Mask ${best.maskHex}${autoSaved ? " (บันทึกแล้ว)" : " (เก็บลงรายงานแล้ว)"}`;
     }
 
     function synthesizeDemoSnapshot(tag) {
       const tgt = dom.canWizardTarget.value;
-      const activeByte = tag === "active"
-        ? (tgt === "brake" ? "04" : (tgt === "turnL" ? "01" : "02"))
-        : "00";
-      const rows = [
-        `312 0D 40 00 28 00 00 12 80`,
-        tgt === "brake" ? `3A0 00 00 ${activeByte} 00 10 00 00 00` : `218 00 ${activeByte} 10 00 4A 00 00 00`,
-        tgt === "brake" ? `3A0 00 00 ${activeByte} 00 10 00 00 00` : `218 00 ${activeByte} 10 00 4A 00 00 00`
+      const demoMap = {
+        brake:      { id: "3A0", base: "00 00 00 00 10 00 00 00", active: "00 00 04 00 10 00 00 00" },
+        turnL:      { id: "218", base: "00 00 10 00 4A 00 00 00", active: "00 01 10 00 4A 00 00 00" },
+        turnR:      { id: "218", base: "00 00 10 00 4A 00 00 00", active: "00 02 10 00 4A 00 00 00" },
+        door:       { id: "424", base: "00 00 00 00 00 00 00 00", active: "00 08 00 00 00 00 00 00" },
+        headlight:  { id: "424", base: "00 00 00 00 00 00 00 00", active: "00 00 20 00 00 00 00 00" },
+        highbeam:   { id: "424", base: "00 00 00 00 00 00 00 00", active: "00 00 40 00 00 00 00 00" },
+        brakePedal: { id: "208", base: "00 00 00 00 00 00 00 00", active: "00 00 00 10 00 00 00 00" },
+        gear:       { id: "312", base: "00 40 00 28 00 00 12 80", active: "04 40 00 28 00 00 12 80" }
+      };
+      const entry = demoMap[tgt] || demoMap.brake;
+      const data = tag === "active" ? entry.active : entry.base;
+      return [
+        "312 0D 40 00 28 00 00 12 80",
+        `${entry.id} ${data}`,
+        `${entry.id} ${data}`
       ];
-      return rows;
     }
 
     dom.btnStartCanWizard.onclick = () => {
       stopCanSniffer();
+      const tgt = dom.canWizardTarget.value;
+      const meta = (C.CAN_WIZARD_TARGETS && C.CAN_WIZARD_TARGETS[tgt]) || { label: tgt, basePrompt: "ให้อยู่ในสถานะปกติ", activePrompt: "เปิดสัญญาณค้างไว้" };
       if (wizardStep === "idle") {
         wizardStep = "capturing_base";
         dom.btnStartCanWizard.textContent = "⏳ กำลังเก็บค่าปกติ...";
-        dom.canWizardStatus.textContent = "ขั้น 1/2: ปล่อยเบรกมือ / ปิดไฟเลี้ยว (กำลังบันทึก Baseline)";
+        dom.canWizardStatus.textContent = `ขั้น 1/2 [${meta.label}]: ${meta.basePrompt} (กำลังเก็บ Baseline)`;
         if (hasAndroidObd() && typeof window.AndroidOBD.captureCanSnapshot === "function") {
           window.AndroidOBD.captureCanSnapshot("base");
         } else {
@@ -445,7 +469,7 @@
       } else if (wizardStep === "wait_active") {
         wizardStep = "capturing_active";
         dom.btnStartCanWizard.textContent = "⏳ กำลังเทียบค่า...";
-        dom.canWizardStatus.textContent = "ขั้น 2/2: กำลังจับเฟรมเทียบกับค่าปกติ...";
+        dom.canWizardStatus.textContent = `ขั้น 2/2 [${meta.label}]: กำลังจับเฟรมเทียบกับค่าปกติ...`;
         if (hasAndroidObd() && typeof window.AndroidOBD.captureCanSnapshot === "function") {
           window.AndroidOBD.captureCanSnapshot("active");
         } else {
@@ -453,6 +477,56 @@
         }
       }
     };
+
+    if (dom.btnScanCapabilities) {
+      dom.btnScanCapabilities.onclick = () => {
+        stopCanSniffer();
+        dom.btnScanCapabilities.textContent = "⏳ กำลังสแกน ECU + CVT + CAN...";
+        if (dom.capScanBox) {
+          dom.capScanBox.textContent = "กำลังส่งคำสั่ง 0100..0180 + ลองถามเกียร์ CVT (7E1) + ตรวจเฟรม CAN (รอประมาณ 3-5 วินาที)...";
+        }
+        if (hasAndroidObd() && typeof window.AndroidOBD.requestCapabilityScan === "function") {
+          window.AndroidOBD.requestCapabilityScan();
+        } else {
+          setTimeout(() => {
+            window.OBD2Cluster.onCapabilityScan({
+              ok: true,
+              protocol: "DEMO ISO 15765-4 CAN (11bit 500k)",
+              vin: C.telemetry.vin || "MMCXTA13A0H000001 (DEMO)",
+              supportedPids: ["0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D", "010E", "010F", "0111", "011F", "012F", "0133", "0142"],
+              samples: {
+                "0101": "MIL OFF (0 DTC)",
+                "0104": "22%",
+                "0105": "86°C",
+                "0106": "0.0%",
+                "0107": "-1.6%",
+                "010B": "32 kPa",
+                "010C": "850 RPM",
+                "010D": "0 km/h",
+                "010E": "12.5°",
+                "010F": "38°C",
+                "0111": "15%",
+                "011F": "420 s",
+                "012F": "68%",
+                "0133": "101 kPa",
+                "0142": "13.85V"
+              },
+              cvtProbe: { "2101": "61 01 1A 4B 00 (DEMO)", "2110": "61 10 00 52 (DEMO)" },
+              canIds: ["208", "218", "312", "3A0", "412", "424"],
+              canBufferFull: false,
+              totalCanFrames: 42
+            });
+          }, 300);
+        }
+      };
+    }
+
+    if (dom.btnExportCapReport) {
+      dom.btnExportCapReport.onclick = () => {
+        const text = C.formatCapabilityReportText(lastCapReport, wizardFindings);
+        C.downloadTextFile(`vehicle-capability-${Date.now()}.txt`, text, "text/plain;charset=utf-8");
+      };
+    }
 
     dom.btnStartSniff.onclick = startCanSniffer;
     dom.btnStopSniff.onclick = stopCanSniffer;
@@ -790,18 +864,34 @@
       },
       onCanSnapshot(tag, frames) {
         const list = Array.isArray(frames) ? frames : [];
+        const tgt = dom.canWizardTarget.value;
+        const meta = (C.CAN_WIZARD_TARGETS && C.CAN_WIZARD_TARGETS[tgt]) || { label: tgt, activePrompt: "เปิดสัญญาณค้างไว้" };
         if (tag === "base") {
           wizardBaseFrames = list;
           wizardStep = "wait_active";
           dom.btnStartCanWizard.className = "btn btn-accent";
-          dom.btnStartCanWizard.textContent = "👉 ขั้น 2/2: ดึง/เปิดค้างแล้วกด";
-          dom.canWizardStatus.textContent = `เก็บปกติแล้ว ${list.length} เฟรม — ดึงเบรกมือหรือเปิดไฟค้างแล้วกดปุ่มอีกครั้ง`;
+          dom.btnStartCanWizard.textContent = "👉 ขั้น 2/2: เปิดค้างแล้วกด";
+          dom.canWizardStatus.textContent = `เก็บปกติแล้ว ${list.length} เฟรม — ${meta.activePrompt} แล้วกดปุ่มอีกครั้ง`;
         } else if (tag === "active") {
           wizardStep = "idle";
           dom.btnStartCanWizard.className = "btn btn-dark";
           dom.btnStartCanWizard.textContent = "🔎 ขั้น 1/2: เก็บค่าปกติ";
           const cands = C.diffCanSnapshots(wizardBaseFrames, list);
           applyWizardCandidates(cands);
+        }
+      },
+      onCapabilityScan(report) {
+        if (dom.btnScanCapabilities) dom.btnScanCapabilities.textContent = "🔎 สแกน PID & CAN รถคันนี้";
+        if (!report || !report.ok) {
+          if (dom.capScanBox) {
+            dom.capScanBox.textContent = `สแกนไม่สำเร็จ: ${(report && report.message) || "กรุณาเชื่อมต่อ ELM327 ก่อนสแกน"}`;
+          }
+          return;
+        }
+        lastCapReport = report;
+        if (dom.capScanBox) {
+          dom.capScanBox.textContent = C.formatCapabilityReportText(report, wizardFindings);
+          dom.capScanBox.scrollTop = 0;
         }
       },
       onCanFrames(lines) {
