@@ -11,13 +11,30 @@ android {
         applicationId = "com.attrage.obd2cluster"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "3.4"
+        versionCode = 3
+        versionName = "4.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksFile = rootProject.file("keystore/obd2-cluster.p12")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storeType = "PKCS12"
+                storePassword = System.getenv("SIGNING_STORE_PASS") ?: ""
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "obd2cluster"
+                keyPassword = System.getenv("SIGNING_KEY_PASS") ?: ""
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            val ksFile = rootProject.file("keystore/obd2-cluster.p12")
+            if (ksFile.exists() && !System.getenv("SIGNING_STORE_PASS").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

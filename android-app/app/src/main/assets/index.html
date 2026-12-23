@@ -3,740 +3,60 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v3.4 - EV Summary, TTS &amp; Turn Signals (1024x600)</title>
-  <style>
-    :root {
-      --accent: #e2b857;
-      --accent-soft: #f5d061;
-      --accent-dark: #b8860b;
-      --accent-glow: rgba(226, 184, 87, 0.48);
-      --danger: #ff2d20;
-      --cold: #38bdf8;
-      --eco: #34d399;
-      --cluster-scale: 1;
-    }
-
-    @keyframes criticalPulse {
-      0% { color: #ff2d20; text-shadow: 0 0 12px rgba(255, 45, 32, 0.95); }
-      100% { color: #fde047; text-shadow: 0 0 16px rgba(253, 224, 71, 0.95), 0 0 24px rgba(255, 45, 32, 0.9); }
-    }
-    @keyframes podCriticalGlow {
-      0% { box-shadow: 0 0 12px rgba(255, 45, 32, 0.55), 0 20px 44px rgba(0,0,0,0.98); }
-      100% { box-shadow: 0 0 26px rgba(255, 45, 32, 0.95), 0 0 12px rgba(253, 224, 71, 0.65), 0 20px 44px rgba(0,0,0,0.98); }
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-    }
-
-    body {
-      background: #020305;
-      color: #f8fafc;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 10px;
-      gap: 10px;
-      overflow-x: hidden;
-      user-select: none;
-    }
-
-    body.clean-mode {
-      padding: 0;
-      gap: 0;
-      overflow: hidden;
-    }
-    body.clean-mode .toolbar,
-    body.clean-mode .sliders {
-      display: none;
-    }
-    body.clean-mode .cluster-stage {
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    body.clean-mode .cluster-housing {
-      border-radius: 0;
-      border-color: #1a202c;
-    }
-
-    .toolbar {
-      width: 1024px;
-      max-width: 100%;
-      background: #0b0f17;
-      border: 1px solid #1e293b;
-      border-radius: 10px;
-      padding: 8px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .toolbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .title-tag { font-size: 12px; font-weight: 800; letter-spacing: 1.6px; color: var(--accent); }
-
-    .preset-swatches { display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid #1e293b; }
-    .swatch-lbl { font-size: 11px; color: #64748b; font-weight: 700; margin-right: 2px; }
-    .swatch { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform 0.12s; }
-    .swatch:hover { transform: scale(1.12); }
-    .swatch.active { border-color: #ffffff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.55); }
-
-    .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
-    .btn {
-      border: none;
-      border-radius: 6px;
-      padding: 6px 10px;
-      font-size: 11.5px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.15s;
-      white-space: nowrap;
-    }
-    .btn:active { transform: scale(0.96); }
-    .btn-accent { background: linear-gradient(135deg, var(--accent-soft), var(--accent-dark)); color: #090d16; }
-    .btn-dark { background: #1e293b; color: #f8fafc; border: 1px solid #334155; }
-    .btn-dark:hover { border-color: var(--accent); }
-    .btn-active-night { background: #312e81; color: #c7d2fe; border: 1px solid #6366f1; }
-    .btn-active-sound { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; }
-    .btn-active-obd { background: #065f46; color: #a7f3d0; border: 1px solid #34d399; }
-    .btn-warn-obd { background: #78350f; color: #fde047; border: 1px solid #f59e0b; }
-    .btn-turn-on { background: #064e3b; color: #4ade80; border: 1px solid #22c55e; }
-    .btn-hazard-on { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
-    .turn-test-group {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding-left: 10px;
-      border-left: 1px solid #1e293b;
-    }
-    .btn-turn { padding: 4px 8px; font-size: 11px; }
-
-    .cluster-stage {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: calc(1024px * var(--cluster-scale));
-      height: calc(600px * var(--cluster-scale));
-    }
-
-    .cluster-housing {
-      position: relative;
-      width: 1024px;
-      height: 600px;
-      flex: none;
-      transform: scale(var(--cluster-scale));
-      transform-origin: center center;
-      border-radius: 26px;
-      background-color: #090b0f;
-      background-image:
-        radial-gradient(ellipse at 50% 15%, rgba(255,255,255,0.08) 0%, transparent 55%),
-        radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(0,0,0,0.88) 100%),
-        linear-gradient(27deg, #12151c 5px, transparent 5px) 0 5px,
-        linear-gradient(207deg, #12151c 5px, transparent 5px) 10px 0px,
-        linear-gradient(27deg, #1a1f29 5px, transparent 5px) 0px 10px,
-        linear-gradient(207deg, #1a1f29 5px, transparent 5px) 10px 5px,
-        linear-gradient(90deg, #0d1016 10px, transparent 10px),
-        linear-gradient(#141821 25%, #0c0e14 25%, #0c0e14 50%, transparent 50%, transparent 75%, #161b24 75%, #161b24);
-      background-size: 100% 100%, 100% 100%, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px;
-      border: 2px solid #2a3241;
-      box-shadow: 0 35px 80px rgba(0,0,0,0.98), inset 0 2px 3px rgba(255,255,255,0.22), inset 0 -10px 24px rgba(0,0,0,0.95);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      transition: filter 0.35s ease;
-    }
-    .cluster-housing.night-mode { filter: brightness(0.55) contrast(1.08); }
-
-    .cockpit-body {
-      position: relative;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      touch-action: manipulation;
-    }
-    .cockpit-channels {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .telltale-bar {
-      position: absolute;
-      top: 9px;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      gap: 14px;
-      background: rgba(0,0,0,0.68);
-      border: 1px solid rgba(255,255,255,0.1);
-      padding: 4px 16px;
-      border-radius: 999px;
-      z-index: 15;
-      white-space: nowrap;
-    }
-    .tt-icon { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: rgba(255,255,255,0.12); transition: all 0.2s; }
-    .tt-icon.blue-on { color: #38bdf8; text-shadow: 0 0 12px #38bdf8; }
-    .tt-icon.red-on { color: #ff2d20; text-shadow: 0 0 12px #ff2d20; animation: criticalPulse 0.75s ease-in-out infinite alternate; }
-    .tt-icon.amber-on { color: #f59e0b; text-shadow: 0 0 12px #f59e0b; }
-
-    .turn-pod {
-      position: absolute;
-      top: 42px;
-      width: 50px;
-      height: 28px;
-      border-radius: 8px;
-      background: rgba(5, 9, 16, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 14;
-      cursor: pointer;
-      transition: all 0.08s ease;
-    }
-    .turn-pod.left { left: 322px; }
-    .turn-pod.right { right: 322px; }
-    .turn-pod svg {
-      width: 24px;
-      height: 18px;
-      fill: rgba(255, 255, 255, 0.14);
-      transition: fill 0.08s ease, filter 0.08s ease;
-    }
-    .turn-pod.on {
-      background: rgba(6, 78, 59, 0.55);
-      border-color: #22c55e;
-      box-shadow: 0 0 18px rgba(34, 197, 94, 0.6), inset 0 0 10px rgba(34, 197, 94, 0.25);
-    }
-    .turn-pod.on svg {
-      fill: #4ade80;
-      filter: drop-shadow(0 0 10px #22c55e);
-    }
-
-    .bolt {
-      position: absolute;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 30% 30%, #f1f5f9, #64748b 50%, #0f172a 100%);
-      box-shadow: 0 3px 8px rgba(0,0,0,0.95), inset 0 1px 1px rgba(255,255,255,0.75);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 10;
-    }
-    .bolt::after {
-      content: "";
-      width: 9px;
-      height: 9px;
-      background: #090d14;
-      clip-path: polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0% 50%);
-    }
-    .b-tl { top: 11px; left: 15px; }
-    .b-tr { top: 11px; right: 15px; }
-    .b-bl { bottom: 7px; left: 15px; }
-    .b-br { bottom: 7px; right: 15px; }
-
-    .dials-stage {
-      position: relative;
-      z-index: 2;
-      flex: 1;
-      display: grid;
-      grid-template-columns: 266px 396px 266px;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 26px 18px 0;
-    }
-
-    .pod-well { border-radius: 50%; padding: 6px; background: radial-gradient(circle at 50% 50%, #000 65%, #1e293b 100%); box-shadow: 0 20px 44px rgba(0,0,0,0.98); transition: box-shadow 0.2s; }
-    .pod-well.pod-critical { animation: podCriticalGlow 0.75s ease-in-out infinite alternate; }
-    .bezel-outer {
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      padding: 9px;
-      background: conic-gradient(from 200deg, #0f172a, #e2e8f0 10%, #475569 22%, #090d14 36%, #94a3b8 50%, #fff 62%, #334155 76%, #0f172a 100%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .bezel-rehaut { width: 100%; height: 100%; border-radius: 50%; padding: 6px; background: linear-gradient(155deg, #05070a, #334155 50%, #020305); }
-    .dial-face {
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      position: relative;
-      overflow: hidden;
-      background:
-        repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,0.028) 0, rgba(255,255,255,0.028) 1px, transparent 1px, transparent 3.5px),
-        conic-gradient(from 30deg, #080b10, #192130 14%, #06080c 28%, #1e283b 48%, #070a0f 68%, #161d2b 84%, #080b10);
-      box-shadow: inset 0 0 42px rgba(0,0,0,0.98);
-    }
-    .sapphire-glass {
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      pointer-events: none;
-      z-index: 9;
-      background: radial-gradient(circle at 28% 22%, rgba(147,197,253,0.14), transparent 45%),
-        linear-gradient(148deg, rgba(255,255,255,0.18), rgba(255,255,255,0.04) 34%, transparent 40%, transparent 82%, rgba(96,165,250,0.07));
-    }
-    .hero-size { width: 382px; height: 382px; margin: 0 auto; }
-    .sub-size  { width: 244px; height: 244px; margin: 0 auto; }
-
-    .recessed-tft {
-      position: absolute;
-      bottom: 40px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 132px;
-      background: linear-gradient(180deg, #020408, #0b1322);
-      border: 1.5px solid #475569;
-      border-radius: 10px;
-      padding: 4px 10px;
-      text-align: center;
-      z-index: 4;
-    }
-    .recessed-tft.speed-warn { border-color: #ff2d20; box-shadow: 0 0 16px rgba(255,45,32,0.85); }
-    .tft-speed { font-family: "Courier New", monospace; font-size: 40px; font-weight: 900; line-height: 0.92; color: #fff; }
-    .recessed-tft.speed-warn .tft-speed { color: #ff453a; }
-    .tft-meta { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; color: var(--accent); margin-top: 2px; }
-
-    .sub-readout { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); text-align: center; z-index: 4; width: 136px; }
-    .sub-val-main { font-family: "Courier New", monospace; font-size: 21px; font-weight: 900; color: #f8fafc; }
-    .sub-val-sec { font-family: "Courier New", monospace; font-size: 11.5px; font-weight: 800; color: var(--accent); margin-top: 1px; }
-    .warn-text { color: #ff2d20 !important; animation: criticalPulse 0.75s ease-in-out infinite alternate; }
-    .cold-text { color: #38bdf8 !important; text-shadow: 0 0 12px rgba(56,189,248,0.85) !important; }
-
-    .eco-strip {
-      position: relative;
-      z-index: 5;
-      width: 680px;
-      max-width: calc(100% - 88px);
-      margin: 2px auto 5px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: rgba(5,9,16,0.88);
-      border: 1px solid #263143;
-      border-radius: 999px;
-      padding: 2.5px 14px;
-    }
-    .eco-tag { font-size: 10px; font-weight: 900; letter-spacing: 1.5px; width: 40px; color: var(--eco); }
-    .eco-track { flex: 1; height: 6.5px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
-    .eco-fill { height: 100%; width: 18%; border-radius: 999px; background: linear-gradient(90deg, #10b981, #34d399); }
-    .eco-pct { font-family: "Courier New", monospace; font-size: 11px; font-weight: 800; color: #cbd5e1; width: 34px; text-align: right; }
-    .eco-sep { width: 1px; height: 13px; background: rgba(255,255,255,0.16); }
-    .fuel-group {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .fuel-item { display: flex; align-items: baseline; gap: 4px; }
-    .fuel-lbl { font-size: 9.5px; font-weight: 800; color: #94a3b8; letter-spacing: 0.6px; }
-    .fuel-val { font-family: "Courier New", monospace; font-size: 12.5px; font-weight: 900; color: #34d399; }
-    .fuel-val.avg { color: var(--accent-soft); }
-    .fuel-unit { font-size: 9px; font-weight: 800; color: #64748b; }
-
-    .trip-strip {
-      position: relative;
-      z-index: 5;
-      margin: 0 44px 6px;
-      background: rgba(6,10,18,0.9);
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 5px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .trip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
-    .peak-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      border-top: 1px solid rgba(255,255,255,0.08);
-      padding-top: 3px;
-      font-size: 10.5px;
-    }
-    .trip-item { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-    .trip-lbl { font-size: 10px; font-weight: 800; color: #94a3b8; letter-spacing: 0.8px; }
-    .trip-val { font-family: "Courier New", monospace; font-size: 14.5px; font-weight: 900; color: #f8fafc; }
-    .trip-val.accent { color: var(--accent-soft); }
-    .trip-val.green { color: #4ade80; }
-    .trip-val.warn { color: #ff453a; }
-
-    .trip-tabs { display: inline-flex; background: #1e293b; border-radius: 6px; padding: 1.5px; gap: 2px; }
-    .tab-btn {
-      border: none;
-      background: transparent;
-      color: #94a3b8;
-      font-size: 9.5px;
-      font-weight: 800;
-      padding: 2px 6px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-    .tab-btn.active { background: var(--accent); color: #090d16; }
-
-    .timer-badge { font-size: 9px; font-weight: 800; padding: 1.5px 6px; border-radius: 999px; background: #1e293b; color: #94a3b8; }
-    .timer-badge.ready { background: #064e3b; color: #6ee7b7; }
-    .timer-badge.running { background: #78350f; color: #fde047; }
-    .timer-badge.done { background: #1e3a8a; color: #93c5fd; }
-
-    .btn-reset {
-      background: #1e293b;
-      color: #cbd5e1;
-      border: 1px solid #475569;
-      border-radius: 6px;
-      padding: 2.5px 8px;
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .btn-reset:hover { border-color: var(--accent); color: #fff; }
-    .peak-badge { font-size: 9px; font-weight: 900; color: #090d16; background: var(--accent); padding: 1px 6px; border-radius: 4px; }
-    .peak-item { color: #94a3b8; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: baseline; gap: 3px; }
-    .peak-item strong { font-family: "Courier New", monospace; color: var(--accent); font-size: 11px; }
-    .peak-item strong.ovt-val { color: #6ee7b7; }
-
-    .sliders {
-      position: relative;
-      background: rgba(4,6,10,0.94);
-      border-top: 1px solid #1e293b;
-      padding: 6px 20px;
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 12px;
-      z-index: 12;
-    }
-    .sl-item { display: flex; flex-direction: column; gap: 2px; }
-    .sl-item label { font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between; }
-    .sl-item input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-
-    .boot-overlay {
-      position: absolute;
-      inset: 0;
-      z-index: 40;
-      background: radial-gradient(circle at 50% 45%, #111827 0%, #030508 75%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      transition: opacity 0.55s ease;
-      cursor: pointer;
-    }
-    .boot-overlay.fade-out { opacity: 0; pointer-events: none; }
-    .boot-title {
-      font-size: 32px;
-      font-weight: 900;
-      letter-spacing: 8px;
-      text-transform: uppercase;
-      background: linear-gradient(180deg, #fff 0%, #94a3b8 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .boot-line { width: 240px; height: 2px; background: linear-gradient(90deg, transparent, var(--accent-soft), transparent); }
-    .boot-sub { font-size: 11px; letter-spacing: 4px; color: var(--accent); font-weight: 700; }
-
-    .clean-toast {
-      position: absolute;
-      bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 35;
-      background: rgba(15,23,42,0.92);
-      border: 1px solid var(--accent);
-      color: #f8fafc;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 16px;
-      border-radius: 999px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.35s;
-    }
-    .clean-toast.show { opacity: 1; }
-
-    .clean-hud {
-      position: absolute;
-      top: 6px;
-      right: 42px;
-      z-index: 36;
-      display: none;
-      align-items: center;
-      gap: 4px;
-      background: rgba(11, 15, 23, 0.82);
-      backdrop-filter: blur(6px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 999px;
-      padding: 3px 6px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-    }
-    body.clean-mode .clean-hud { display: flex; }
-    body.clean-mode .clean-hud.visible { opacity: 1; pointer-events: auto; }
-    .clean-hud-btn {
-      border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(30, 41, 59, 0.78);
-      color: #e2e8f0;
-      border-radius: 999px;
-      padding: 2.5px 7px;
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .clean-hud-btn:hover { border-color: var(--accent); color: #fff; }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.78);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal-card {
-      width: 500px;
-      max-width: 94vw;
-      max-height: 92vh;
-      overflow-y: auto;
-      background: #0f172a;
-      border: 1.5px solid #334155;
-      border-radius: 14px;
-      padding: 16px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .modal-title { font-size: 15px; font-weight: 800; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
-    .form-field { display: flex; flex-direction: column; gap: 4px; }
-    .form-field.full { grid-column: span 2; }
-    .form-field label { font-size: 11.5px; color: #cbd5e1; font-weight: 700; }
-    .form-field input,
-    .form-field select {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 7px;
-      padding: 7px 10px;
-      color: #f8fafc;
-      font-size: 13px;
-      outline: none;
-    }
-    .form-check {
-      grid-column: span 2;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: #cbd5e1;
-      cursor: pointer;
-    }
-    .modal-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
-    .modal-actions-left { display: flex; gap: 6px; flex-wrap: wrap; }
-
-    .obd-status-box {
-      background: #09101d;
-      border: 1px solid #334155;
-      border-radius: 9px;
-      padding: 9px 12px;
-      font-size: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .obd-status-main { font-weight: 800; color: #e2e8f0; }
-    .obd-status-sub { font-size: 11px; color: #94a3b8; }
-    .obd-section-title { font-size: 11px; font-weight: 800; color: var(--accent); letter-spacing: 0.6px; margin-top: 2px; }
-    .obd-dev-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 150px;
-      overflow-y: auto;
-    }
-    .obd-dev-btn {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 7px 10px;
-      color: #f8fafc;
-      font-size: 12px;
-      cursor: pointer;
-      text-align: left;
-    }
-    .obd-dev-btn:hover { border-color: var(--accent); }
-    .obd-dev-btn.hint { border-color: rgba(226, 184, 87, 0.6); }
-    .obd-dev-mac { font-family: "Courier New", monospace; font-size: 11px; color: #94a3b8; }
-    .obd-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .obd-row input {
-      flex: 1;
-      min-width: 110px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 7px;
-      padding: 6px 9px;
-      color: #f8fafc;
-      font-size: 12px;
-      outline: none;
-    }
-    .obd-dtc-box {
-      background: #09101d;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-family: "Courier New", monospace;
-      font-size: 12px;
-      color: #cbd5e1;
-      min-height: 36px;
-      white-space: pre-wrap;
-    }
-
-    .summary-card {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%) scale(0.96);
-      width: 560px;
-      max-width: 92%;
-      background: rgba(8, 12, 22, 0.94);
-      backdrop-filter: blur(10px);
-      border: 1.5px solid var(--accent);
-      border-radius: 16px;
-      padding: 15px 18px;
-      box-shadow: 0 26px 70px rgba(0, 0, 0, 0.96), 0 0 28px var(--accent-glow);
-      z-index: 32;
-      display: flex;
-      flex-direction: column;
-      gap: 11px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease, transform 0.25s ease;
-    }
-    .summary-card.show {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translate(-50%, -50%) scale(1);
-    }
-    .summary-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .summary-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .summary-title { font-size: 14px; font-weight: 900; color: var(--accent-soft); letter-spacing: 0.6px; }
-    .summary-badge {
-      font-size: 10px;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: #1e293b;
-      color: #cbd5e1;
-      border: 1px solid #334155;
-    }
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-    .summary-cell {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid #263143;
-      border-radius: 10px;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .summary-lbl { font-size: 10px; font-weight: 700; color: #94a3b8; }
-    .summary-val { font-family: "Courier New", monospace; font-size: 16px; font-weight: 900; color: #f8fafc; }
-    .summary-val.accent { color: var(--accent-soft); }
-    .summary-val.green { color: #4ade80; }
-    .summary-alert {
-      border-radius: 9px;
-      padding: 8px 11px;
-      font-size: 12px;
-      font-weight: 700;
-      line-height: 1.45;
-    }
-    .summary-alert.ok {
-      background: rgba(6, 78, 59, 0.45);
-      border: 1px solid #10b981;
-      color: #a7f3d0;
-    }
-    .summary-alert.warn {
-      background: rgba(127, 29, 29, 0.48);
-      border: 1px solid #f59e0b;
-      color: #fde68a;
-    }
-    .summary-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .summary-hint { font-size: 10.5px; color: #64748b; }
-    .summary-actions { display: flex; gap: 6px; }
-  </style>
+  <title>Supercar OBD2 Cluster v4.0 - OTA, Track, Graph, Sniffer &amp; EV TTS (1024x600)</title>
+  <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
 
   <div class="toolbar">
-    <div class="toolbar-left">
-      <div class="title-tag">SUPERCAR CLUSTER • V3.4</div>
-      <div class="preset-swatches">
-        <span class="swatch-lbl">AMBIENT:</span>
-        <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
-        <button type="button" class="swatch" data-preset="ice" title="Ice Blue" aria-label="สีฟ้า Ice Blue" style="background:#38bdf8;"></button>
-        <button type="button" class="swatch" data-preset="emerald" title="Emerald" aria-label="สีเขียว Emerald" style="background:#34d399;"></button>
-        <button type="button" class="swatch" data-preset="red" title="Crimson Red" aria-label="สีแดง Crimson" style="background:#ef4444;"></button>
+    <div class="toolbar-row">
+      <div class="toolbar-left">
+        <div class="title-tag">SUPERCAR CLUSTER • V4.0</div>
+        <div class="preset-swatches">
+          <span class="swatch-lbl">AMBIENT:</span>
+          <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
+          <button type="button" class="swatch" data-preset="ice" title="Ice Blue" aria-label="สีฟ้า Ice Blue" style="background:#38bdf8;"></button>
+          <button type="button" class="swatch" data-preset="emerald" title="Emerald" aria-label="สีเขียว Emerald" style="background:#34d399;"></button>
+          <button type="button" class="swatch" data-preset="red" title="Crimson Red" aria-label="สีแดง Crimson" style="background:#ef4444;"></button>
+        </div>
+        <div class="turn-test-group">
+          <span class="swatch-lbl">ไฟเลี้ยว:</span>
+          <button type="button" class="btn btn-dark btn-turn" id="btnTurnLeft" title="ไฟเลี้ยวซ้าย">◀</button>
+          <button type="button" class="btn btn-dark btn-turn" id="btnHazard" title="ไฟฉุกเฉิน">⚠ ฉุกเฉิน</button>
+          <button type="button" class="btn btn-dark btn-turn" id="btnTurnRight" title="ไฟเลี้ยวขวา">▶</button>
+          <button type="button" class="btn btn-dark btn-turn" id="btnParkSummary" title="ดูการ์ดสรุปจอดรถและทดสอบเสียง">🅿 สรุปจอด</button>
+        </div>
       </div>
-      <div class="turn-test-group">
-        <span class="swatch-lbl">ไฟเลี้ยว:</span>
-        <button type="button" class="btn btn-dark btn-turn" id="btnTurnLeft" title="ไฟเลี้ยวซ้าย">◀</button>
-        <button type="button" class="btn btn-dark btn-turn" id="btnHazard" title="ไฟฉุกเฉิน">⚠ ฉุกเฉิน</button>
-        <button type="button" class="btn btn-dark btn-turn" id="btnTurnRight" title="ไฟเลี้ยวขวา">▶</button>
-        <button type="button" class="btn btn-dark btn-turn" id="btnParkSummary" title="ดูการ์ดสรุปจอดรถและทดสอบเสียง">🅿 สรุปจอด</button>
+      <div class="mode-pills" id="driveModePills">
+        <button type="button" class="mode-pill active" data-view="dials">3-DIAL</button>
+        <button type="button" class="mode-pill" data-view="track">TRACK</button>
+        <button type="button" class="mode-pill" data-view="graph">GRAPH</button>
+        <button type="button" class="mode-pill" id="btnMiniMode">MINI</button>
       </div>
     </div>
-    <div class="btn-group">
-      <button type="button" class="btn btn-dark" id="btnObd">🔌 OBD2: จำลอง</button>
-      <button type="button" class="btn btn-dark" id="btnSettings">⚙ ตั้งค่า</button>
-      <button type="button" class="btn btn-dark" id="btnClean">⛶ เต็มจอ</button>
-      <button type="button" class="btn btn-dark" id="btnNight">🌙 กลางคืน: ปิด</button>
-      <button type="button" class="btn btn-active-sound" id="btnSound">🔊 เสียง: เปิด</button>
-      <button type="button" class="btn btn-accent" id="btnBoot">▶ บูตใหม่</button>
-      <button type="button" class="btn btn-dark" id="btnSweep">🔁 กวาดเข็ม</button>
-      <button type="button" class="btn btn-dark" id="btnDemo">⏸ หยุดจำลอง</button>
+
+    <div class="toolbar-row">
+      <div class="btn-group">
+        <button type="button" class="btn btn-dark" id="btnObd">🔌 OBD2: จำลอง</button>
+        <button type="button" class="btn btn-dark" id="btnSettings">⚙ ตั้งค่า</button>
+        <button type="button" class="btn btn-dark" id="btnClean">⛶ เต็มจอ</button>
+        <button type="button" class="btn btn-dark" id="btnNight">🌙 กลางคืน: ปิด</button>
+        <button type="button" class="btn btn-active-sound" id="btnSound">🔊 เสียง: เปิด</button>
+        <button type="button" class="btn btn-accent" id="btnBoot">▶ บูตใหม่</button>
+        <button type="button" class="btn btn-dark" id="btnSweep">🔁 กวาดเข็ม</button>
+        <button type="button" class="btn btn-dark" id="btnDemo">⏸ หยุดจำลอง</button>
+      </div>
+      <span class="swatch-lbl" id="gpsSpeedTag" style="display:none;">GPS: -- km/h</span>
     </div>
+  </div>
+
+  <!-- Mini Floating Widget Mode -->
+  <div class="mini-widget" id="miniWidget">
+    <div class="mini-stat"><span class="mini-lbl" id="miniGear">GEAR P</span><span class="mini-val" id="miniSpeed">0</span></div>
+    <div class="mini-stat"><span class="mini-lbl">RPM</span><span class="mini-val accent" id="miniRpm">850</span></div>
+    <div class="mini-stat"><span class="mini-lbl">COOLANT</span><span class="mini-val" id="miniEct">86°C</span></div>
+    <div class="mini-stat"><span class="mini-lbl">VOLT</span><span class="mini-val accent" id="miniVolt">13.8V</span></div>
+    <button type="button" class="btn btn-accent" id="btnExitMini">⤢ ขยายเต็ม</button>
   </div>
 
   <div class="cluster-stage" id="clusterStage">
@@ -749,16 +69,24 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • INITIALIZING</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V4.0</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
+
+      <div class="clean-hud" id="cleanHud">
+        <button type="button" class="clean-hud-btn" id="hudViewCycle" title="สลับมุมมอง">🎛 โหมด</button>
+        <button type="button" class="clean-hud-btn" id="hudObd">🔌 OBD2</button>
+        <button type="button" class="clean-hud-btn" id="hudNight" title="สลับโหมดกลางคืน">🌙</button>
+        <button type="button" class="clean-hud-btn" id="hudSettings" title="ตั้งค่า">⚙</button>
+        <button type="button" class="clean-hud-btn" id="hudExit">✕ ออก</button>
+      </div>
 
       <div class="summary-card" id="tripSummaryCard">
         <div class="summary-head">
           <div class="summary-title-wrap">
             <span class="summary-title" id="summaryTitle">🅿 จอดรถเรียบร้อย • สรุปทริป</span>
-            <span class="summary-badge" id="summaryVoiceBadge">🗣 เตือนสำคัญ</span>
+            <span class="summary-badge" id="summaryVoiceBadge">🔊 เตือนสำคัญ</span>
           </div>
           <button type="button" class="btn btn-dark" id="btnCloseSummary">✕</button>
         </div>
@@ -767,7 +95,7 @@
           <div class="summary-cell"><span class="summary-lbl">เวลาเดินทาง</span><span class="summary-val" id="sumTime">00:00</span></div>
           <div class="summary-cell"><span class="summary-lbl">สิ้นเปลืองเฉลี่ย</span><span class="summary-val green" id="sumFuel">--.- km/L</span></div>
           <div class="summary-cell"><span class="summary-lbl">เฉลี่ย / สูงสุด</span><span class="summary-val" id="sumSpeed">0 / 0 km/h</span></div>
-          <div class="summary-cell"><span class="summary-lbl">เช็กระยะคงเหลือ</span><span class="summary-val green" id="sumSvc">10000 km</span></div>
+          <div class="summary-cell"><span class="summary-lbl">เช็กระยะใกล้สุด</span><span class="summary-val green" id="sumSvc">10000 km</span></div>
           <div class="summary-cell"><span class="summary-lbl">แบตเตอรี่ / น้ำหล่อเย็น</span><span class="summary-val" id="sumHealth">13.8V / 86°C</span></div>
         </div>
         <div class="summary-alert ok" id="sumAlertBox">✓ สภาพรถปกติ พร้อมดับเครื่องยนต์อย่างปลอดภัย</div>
@@ -778,13 +106,6 @@
             <button type="button" class="btn btn-dark" id="btnSummaryResetTrip">↺ ล้างทริป</button>
           </div>
         </div>
-      </div>
-
-      <div class="clean-hud" id="cleanHud">
-        <button type="button" class="clean-hud-btn" id="hudObd">🔌 OBD2</button>
-        <button type="button" class="clean-hud-btn" id="hudNight" title="สลับโหมดกลางคืน">🌙</button>
-        <button type="button" class="clean-hud-btn" id="hudSettings" title="ตั้งค่า">⚙</button>
-        <button type="button" class="clean-hud-btn" id="hudExit">✕ ออก</button>
       </div>
 
       <div class="cockpit-body" id="cockpitBody">
@@ -832,73 +153,123 @@
         <div class="bolt b-tl"></div><div class="bolt b-tr"></div>
         <div class="bolt b-bl"></div><div class="bolt b-br"></div>
 
-        <div class="dials-stage">
-          <div class="pod-well sub-size" id="leftPod"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
-            <svg viewBox="0 0 220 220" width="100%" height="100%">
-              <defs><filter id="subShadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="2" dy="5" stdDeviation="2.5" flood-color="#000" flood-opacity="0.9"/></filter></defs>
-              <g id="leftTicks"></g>
-              <text x="110" y="84" fill="#94a3b8" font-size="9" font-weight="800" letter-spacing="1.8" text-anchor="middle">COOLANT °C</text>
-              <g id="needleEct" transform="rotate(-120 110 110)" filter="url(#subShadow)">
-                <polygon points="107,128 110,128 110,24 108.5,24" fill="#f8fafc"/><polygon points="110,128 113,128 111.5,24 110,24" fill="#94a3b8"/>
-                <polygon points="109,46 111,46 110.6,24 109.4,24" fill="#ef233c"/>
-                <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle id="subEctDot" cx="110" cy="110" r="5" fill="#e2b857"/>
-              </g>
-            </svg>
-            <div class="sub-readout"><div class="sub-val-main" id="valEct">86°C</div><div class="sub-val-sec" id="valVolt">BAT 13.8V</div></div>
-            <div class="sapphire-glass"></div>
-          </div></div></div></div>
+        <!-- VIEW 1: 3-DIAL SUPERCAR -->
+        <div class="view-pane active" id="viewDials">
+          <div class="dials-stage">
+            <div class="pod-well sub-size" id="leftPod"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
+              <svg viewBox="0 0 220 220" width="100%" height="100%">
+                <defs><filter id="subShadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="2" dy="5" stdDeviation="2.5" flood-color="#000" flood-opacity="0.9"/></filter></defs>
+                <g id="leftTicks"></g>
+                <text x="110" y="84" fill="#94a3b8" font-size="9" font-weight="800" letter-spacing="1.8" text-anchor="middle">COOLANT °C</text>
+                <g id="needleEct" transform="rotate(-120 110 110)" filter="url(#subShadow)">
+                  <polygon points="107,128 110,128 110,24 108.5,24" fill="#f8fafc"/><polygon points="110,128 113,128 111.5,24 110,24" fill="#94a3b8"/>
+                  <polygon points="109,46 111,46 110.6,24 109.4,24" fill="#ef233c"/>
+                  <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle id="subEctDot" cx="110" cy="110" r="5" fill="#e2b857"/>
+                </g>
+              </svg>
+              <div class="sub-readout"><div class="sub-val-main" id="valEct">86°C</div><div class="sub-val-sec" id="valVolt">BAT 13.8V</div></div>
+              <div class="sapphire-glass"></div>
+            </div></div></div></div>
 
-          <div class="pod-well hero-size"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
-            <svg viewBox="0 0 400 400" width="100%" height="100%">
-              <defs>
-                <radialGradient id="redZoneAura" cx="76%" cy="66%" r="35%"><stop offset="0%" stop-color="#dc2626" stop-opacity="0.72"/><stop offset="100%" stop-color="#dc2626" stop-opacity="0"/></radialGradient>
-                <radialGradient id="capLathe" cx="35%" cy="30%" r="65%"><stop offset="0%" stop-color="#fff"/><stop offset="42%" stop-color="#64748b"/><stop offset="85%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090d14"/></radialGradient>
-                <filter id="trailGlow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-                <filter id="shadowBlur"><feGaussianBlur stdDeviation="3"/></filter>
-              </defs>
-              <circle cx="200" cy="200" r="188" fill="url(#redZoneAura)"/>
-              <circle id="heroInnerRing" cx="200" cy="200" r="184" fill="none" stroke="rgba(226,184,87,0.3)" stroke-width="1.5"/>
-              <circle cx="200" cy="200" r="116" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-              <circle id="heroTrail" cx="200" cy="200" r="168" fill="none" stroke="rgba(226,184,87,0.48)" stroke-width="7" stroke-linecap="round" stroke-dasharray="1055.58" stroke-dashoffset="1055.58" opacity="0" transform="rotate(135 200 200)" filter="url(#trailGlow)"/>
-              <g id="heroTicks"></g>
-              <text id="heroBrandTxt" x="200" y="124" fill="#e2b857" font-size="11" font-weight="800" letter-spacing="4" text-anchor="middle">CHRONOGRAPH</text>
-              <text x="200" y="140" fill="#64748b" font-size="10" font-weight="700" letter-spacing="2" text-anchor="middle">x1000 RPM</text>
-              <g id="heroNeedleShadow" transform="translate(5,9) rotate(-135 200 200)" opacity="0.72" filter="url(#shadowBlur)"><polygon points="194,200 206,200 203,242 197,242" fill="#000"/><polygon points="195,200 205,200 201.5,24 198.5,24" fill="#000"/></g>
-              <g id="heroNeedle" transform="rotate(-135 200 200)">
-                <polygon points="194,200 200,200 200,244 197,244" fill="#64748b"/><polygon points="200,200 206,200 203,244 200,244" fill="#1e293b"/>
-                <polygon points="195,200 200,200 200,24 198.5,24" fill="#ff5a4d"/><polygon points="200,200 205,200 201.5,24 200,24" fill="#b91c1c"/>
-                <circle cx="200" cy="200" r="25" fill="url(#capLathe)" stroke="#cbd5e1" stroke-width="2"/><circle cx="200" cy="200" r="15" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/><circle id="heroCapRing" cx="200" cy="200" r="9" fill="#090d14" stroke="#e2b857" stroke-width="1.5"/>
-              </g>
-            </svg>
-            <div class="recessed-tft" id="recessedTft"><div class="tft-speed" id="valSpeed">0</div><div class="tft-meta"><span id="valGear">GEAR P</span><span>KM/H</span></div></div>
-            <div class="sapphire-glass"></div>
-          </div></div></div></div>
+            <div class="pod-well hero-size"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
+              <svg viewBox="0 0 400 400" width="100%" height="100%">
+                <defs>
+                  <radialGradient id="redZoneAura" cx="76%" cy="66%" r="35%"><stop offset="0%" stop-color="#dc2626" stop-opacity="0.72"/><stop offset="100%" stop-color="#dc2626" stop-opacity="0"/></radialGradient>
+                  <radialGradient id="capLathe" cx="35%" cy="30%" r="65%"><stop offset="0%" stop-color="#fff"/><stop offset="42%" stop-color="#64748b"/><stop offset="85%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090d14"/></radialGradient>
+                  <filter id="trailGlow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+                  <filter id="shadowBlur"><feGaussianBlur stdDeviation="3"/></filter>
+                </defs>
+                <circle cx="200" cy="200" r="188" fill="url(#redZoneAura)"/>
+                <circle id="heroInnerRing" cx="200" cy="200" r="184" fill="none" stroke="rgba(226,184,87,0.3)" stroke-width="1.5"/>
+                <circle cx="200" cy="200" r="116" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+                <circle id="heroTrail" cx="200" cy="200" r="168" fill="none" stroke="rgba(226,184,87,0.48)" stroke-width="7" stroke-linecap="round" stroke-dasharray="1055.58" stroke-dashoffset="1055.58" opacity="0" transform="rotate(135 200 200)" filter="url(#trailGlow)"/>
+                <g id="heroTicks"></g>
+                <text id="heroBrandTxt" x="200" y="124" fill="#e2b857" font-size="11" font-weight="800" letter-spacing="4" text-anchor="middle">CHRONOGRAPH</text>
+                <text x="200" y="140" fill="#64748b" font-size="10" font-weight="700" letter-spacing="2" text-anchor="middle">x1000 RPM</text>
+                <g id="heroNeedleShadow" transform="translate(5,9) rotate(-135 200 200)" opacity="0.72" filter="url(#shadowBlur)"><polygon points="194,200 206,200 203,242 197,242" fill="#000"/><polygon points="195,200 205,200 201.5,24 198.5,24" fill="#000"/></g>
+                <g id="heroNeedle" transform="rotate(-135 200 200)">
+                  <polygon points="194,200 200,200 200,244 197,244" fill="#64748b"/><polygon points="200,200 206,200 203,244 200,244" fill="#1e293b"/>
+                  <polygon points="195,200 200,200 200,24 198.5,24" fill="#ff5a4d"/><polygon points="200,200 205,200 201.5,24 200,24" fill="#b91c1c"/>
+                  <circle cx="200" cy="200" r="25" fill="url(#capLathe)" stroke="#cbd5e1" stroke-width="2"/><circle cx="200" cy="200" r="15" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/><circle id="heroCapRing" cx="200" cy="200" r="9" fill="#090d14" stroke="#e2b857" stroke-width="1.5"/>
+                </g>
+              </svg>
+              <div class="recessed-tft" id="recessedTft"><div class="tft-speed" id="valSpeed">0</div><div class="tft-meta"><span id="valGear">GEAR P</span><span>KM/H</span></div></div>
+              <div class="sapphire-glass"></div>
+            </div></div></div></div>
 
-          <div class="pod-well sub-size"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
-            <svg viewBox="0 0 220 220" width="100%" height="100%">
-              <g id="rightTicks"></g>
-              <text x="110" y="84" fill="#94a3b8" font-size="9" font-weight="800" letter-spacing="1.8" text-anchor="middle">LOAD / TPS %</text>
-              <g id="needleLoad" transform="rotate(-120 110 110)" filter="url(#subShadow)">
-                <polygon id="loadNeedleL" points="107,128 110,128 110,24 108.5,24" fill="#f5d061"/><polygon id="loadNeedleR" points="110,128 113,128 111.5,24 110,24" fill="#b8860b"/>
-                <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle cx="110" cy="110" r="5" fill="#f8fafc"/>
-              </g>
-            </svg>
-            <div class="sub-readout"><div class="sub-val-main" id="valLoad">22%</div><div class="sub-val-sec" id="valTps">TPS 15%</div></div>
-            <div class="sapphire-glass"></div>
-          </div></div></div></div>
-        </div>
+            <div class="pod-well sub-size"><div class="bezel-outer"><div class="bezel-rehaut"><div class="dial-face">
+              <svg viewBox="0 0 220 220" width="100%" height="100%">
+                <g id="rightTicks"></g>
+                <text x="110" y="84" fill="#94a3b8" font-size="9" font-weight="800" letter-spacing="1.8" text-anchor="middle">LOAD / TPS %</text>
+                <g id="needleLoad" transform="rotate(-120 110 110)" filter="url(#subShadow)">
+                  <polygon id="loadNeedleL" points="107,128 110,128 110,24 108.5,24" fill="#f5d061"/><polygon id="loadNeedleR" points="110,128 113,128 111.5,24 110,24" fill="#b8860b"/>
+                  <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle cx="110" cy="110" r="5" fill="#f8fafc"/>
+                </g>
+              </svg>
+              <div class="sub-readout"><div class="sub-val-main" id="valLoad">22%</div><div class="sub-val-sec" id="valTps">TPS 15%</div></div>
+              <div class="sapphire-glass"></div>
+            </div></div></div></div>
+          </div>
 
-        <div class="eco-strip">
-          <span class="eco-tag" id="ecoZoneText">ECO</span>
-          <div class="eco-track"><div class="eco-fill" id="ecoFill"></div></div>
-          <span class="eco-pct" id="ecoPctText">18%</span>
-          <div class="eco-sep"></div>
-          <div class="fuel-group" id="fuelGroup" title="คลิกเพื่อสลับหน่วย km/L ↔ L/100">
-            <div class="fuel-item"><span class="fuel-lbl">INST</span><span class="fuel-val" id="instFuelVal">0.6</span><span class="fuel-unit" id="instFuelUnit">L/h</span></div>
-            <div class="fuel-item"><span class="fuel-lbl">F.AVG</span><span class="fuel-val avg" id="avgFuelVal">--.-</span><span class="fuel-unit" id="avgFuelUnit">km/L</span></div>
+          <div class="eco-strip">
+            <span class="eco-tag" id="ecoZoneText">ECO</span>
+            <div class="eco-track"><div class="eco-fill" id="ecoFill"></div></div>
+            <span class="eco-pct" id="ecoPctText">18%</span>
+            <div class="eco-sep"></div>
+            <div class="fuel-group" id="fuelGroup" title="คลิกเพื่อสลับหน่วย km/L ↔ L/100">
+              <div class="fuel-item"><span class="fuel-lbl">INST</span><span class="fuel-val" id="instFuelVal">0.6</span><span class="fuel-unit" id="instFuelUnit">L/h</span></div>
+              <div class="fuel-item"><span class="fuel-lbl">F.AVG</span><span class="fuel-val avg" id="avgFuelVal">--.-</span><span class="fuel-unit" id="avgFuelUnit">km/L</span></div>
+            </div>
           </div>
         </div>
 
+        <!-- VIEW 2: TRACK / SPORT MODE -->
+        <div class="view-pane" id="viewTrack">
+          <div class="track-stage">
+            <div class="shift-led-bar" id="trackShiftLeds"></div>
+            <div class="track-grid">
+              <div class="track-col">
+                <div class="track-box"><span class="track-lbl">COOLANT TEMP</span><span class="track-val" id="trkEct">86°C</span><span class="track-sub" id="trkEctState">ปกติ</span></div>
+                <div class="track-box"><span class="track-lbl">BATTERY VOLT</span><span class="track-val" id="trkVolt">13.8V</span><span class="track-sub">CHARGING</span></div>
+              </div>
+              <div class="track-hero">
+                <div class="track-gear" id="trkGear">GEAR P</div>
+                <div class="track-speed" id="trkSpeed">0</div>
+                <div class="track-rpm-row"><strong id="trkRpm">850</strong><span>RPM</span></div>
+              </div>
+              <div class="track-col">
+                <div class="track-box"><span class="track-lbl">ENGINE LOAD / TPS</span><span class="track-val" id="trkLoad">22%</span><span class="track-sub" id="trkTps">TPS 15%</span></div>
+                <div class="track-box"><span class="track-lbl">INST FUEL</span><span class="track-val" id="trkFuel">0.6 L/h</span><span class="track-sub" id="trkShiftInfo">SHIFT 6200 RPM</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 3: DIAGNOSTIC GRAPH MODE -->
+        <div class="view-pane" id="viewGraph">
+          <div class="graph-stage">
+            <div class="graph-head">
+              <div class="graph-toggles">
+                <button type="button" class="graph-pill active" data-series="rpm" style="color:#f5d061;">● RPM</button>
+                <button type="button" class="graph-pill active" data-series="ect" style="color:#fb7185;">● ECT °C</button>
+                <button type="button" class="graph-pill active" data-series="volt" style="color:#38bdf8;">● VOLT</button>
+                <button type="button" class="graph-pill active" data-series="load" style="color:#34d399;">● LOAD %</button>
+              </div>
+              <span class="swatch-lbl">บันทึกกราฟย้อนหลัง 60 วินาที (Live Diagnostic)</span>
+            </div>
+            <div class="graph-canvas-wrap">
+              <canvas id="diagCanvas" width="900" height="290"></canvas>
+            </div>
+            <div class="graph-stats">
+              <div class="graph-stat-card"><span>RPM ปัจจุบัน</span><strong id="gStatRpm" style="color:#f5d061;">850</strong></div>
+              <div class="graph-stat-card"><span>ECT ปัจจุบัน</span><strong id="gStatEct" style="color:#fb7185;">86°C</strong></div>
+              <div class="graph-stat-card"><span>Volt ปัจจุบัน</span><strong id="gStatVolt" style="color:#38bdf8;">13.8V</strong></div>
+              <div class="graph-stat-card"><span>Load ปัจจุบัน</span><strong id="gStatLoad" style="color:#34d399;">22%</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shared Trip & Peak Strip -->
         <div class="trip-strip">
           <div class="trip-row">
             <div class="trip-item">
@@ -911,7 +282,7 @@
             <div class="trip-item"><span class="trip-lbl">ODO</span><span class="trip-val accent" id="odoVal">0.0 km</span></div>
             <div class="trip-item"><span class="trip-lbl">TIME</span><span class="trip-val" id="driveTimeVal">00:00</span></div>
             <div class="trip-item"><span class="trip-lbl">AVG</span><span class="trip-val" id="avgSpeedVal">0.0</span></div>
-            <div class="trip-item"><span class="trip-lbl">SVC</span><span class="trip-val green" id="serviceLeftVal">10000 km</span></div>
+            <div class="trip-item"><span class="trip-lbl" id="serviceLabel">SVC</span><span class="trip-val green" id="serviceLeftVal">10000 km</span></div>
             <div class="trip-item"><span class="trip-lbl">0–100</span><span class="trip-val green" id="timer0100">0.00s</span><span class="timer-badge ready" id="timerBadge">RDY</span></div>
             <button type="button" class="btn-reset" id="btnResetTrip">↺ ล้างทริป</button>
           </div>
@@ -943,32 +314,89 @@
   <!-- Modal ตั้งค่า -->
   <div class="modal-backdrop" id="settingsModal">
     <div class="modal-card">
-      <div class="modal-title"><span>⚙ ตั้งค่าหน้าปัดและระยะเช็ก</span><button type="button" class="btn btn-dark" id="btnCloseSettings">✕</button></div>
-      <div class="form-grid">
-        <div class="form-field full"><label for="setBootTitle">ข้อความหน้า Boot Logo</label><input type="text" id="setBootTitle" maxlength="28"/></div>
-        <div class="form-field"><label for="setGearMode">โหมดเกียร์</label><select id="setGearMode"><option value="cvt">CVT (P / D)</option><option value="mt">Manual (P / 1–5)</option></select></div>
-        <div class="form-field"><label for="setSpeedLimit">เตือนความเร็ว (km/h)</label><input type="number" id="setSpeedLimit" min="60" max="280" step="5"/></div>
-        <div class="form-field"><label for="setEctAlert">เตือนความร้อน ECT (°C)</label><input type="number" id="setEctAlert" min="85" max="120" step="1"/></div>
-        <div class="form-field"><label for="setVoltAlert">เตือนไฟแบตต่ำ (V)</label><input type="number" id="setVoltAlert" min="10.5" max="13.5" step="0.1"/></div>
-        <div class="form-field"><label for="setServiceInterval">รอบเช็กระยะ (km)</label><input type="number" id="setServiceInterval" min="1000" max="50000" step="500"/></div>
-        <div class="form-field"><label for="setServiceUsed">ระยะเช็กที่ใช้ไป (km)</label><input type="number" id="setServiceUsed" min="0" max="999999" step="50"/></div>
-        <div class="form-field"><label for="setOdoKm">เลขไมล์รวม ODO (km)</label><input type="number" id="setOdoKm" min="0" max="999999" step="0.1"/></div>
-        <div class="form-field"><label for="setEngineCc">ขนาดเครื่องยนต์ (cc)</label><input type="number" id="setEngineCc" min="600" max="6000" step="50"/></div>
-        <div class="form-field"><label for="setFuelUnit">หน่วยอัตราสิ้นเปลือง</label><select id="setFuelUnit"><option value="kml">km/L (กม./ลิตร)</option><option value="l100">L/100km (ลิตร/100 กม.)</option></select></div>
-        <div class="form-field"><label for="setVoiceMode">เสียงตอนจอด / ดับเครื่อง</label><select id="setVoiceMode"><option value="chime">ปิดเสียงพูด (เฉพาะ Chime)</option><option value="alerts">พูดเฉพาะคำเตือนสำคัญ</option><option value="full">พูดสรุปทริปเต็มรูปแบบ</option></select></div>
-        <div class="form-field"><label for="setParkDelaySec">ตรวจจับจอดรถอัตโนมัติ</label><select id="setParkDelaySec"><option value="0">ปิด (กดปุ่ม/ดับเครื่อง)</option><option value="3">จอดนิ่ง 3 วินาที</option><option value="5">จอดนิ่ง 5 วินาที</option><option value="10">จอดนิ่ง 10 วินาที</option></select></div>
-        <label class="form-check">
-          <input type="checkbox" id="setPersistPeak" />
-          <span>บันทึกค่า Peak Hold ข้ามเซสชัน (เมื่อไม่ได้จำลอง)</span>
-        </label>
-        <label class="form-check">
-          <input type="checkbox" id="setDemoBeep" />
-          <span>เปิดเสียงเตือนอัตโนมัติระหว่างโหมดจำลอง (Demo)</span>
-        </label>
+      <div class="modal-title"><span>⚙ ตั้งค่าหน้าปัด, เช็กระยะ &amp; OTA</span><button type="button" class="btn btn-dark" id="btnCloseSettings">✕</button></div>
+      <div class="modal-tabs" id="settingsTabs">
+        <button type="button" class="modal-tab active" data-stab="display">🎨 หน้าปัด &amp; เตือน</button>
+        <button type="button" class="modal-tab" data-stab="vehicle">🚗 รถ &amp; เช็กระยะ</button>
+        <button type="button" class="modal-tab" data-stab="voice">🔊 เสียง &amp; จอดรถ</button>
+        <button type="button" class="modal-tab" data-stab="ota">☁ สำรอง &amp; OTA</button>
       </div>
+
+      <div class="tab-pane active" id="stab_display">
+        <div class="form-grid">
+          <div class="form-field full"><label for="setBootTitle">ข้อความหน้า Boot Logo</label><input type="text" id="setBootTitle" maxlength="28"/></div>
+          <div class="form-field"><label for="setGearMode">โหมดเกียร์</label><select id="setGearMode"><option value="cvt">CVT (P / D)</option><option value="mt">Manual (P / 1–5)</option></select></div>
+          <div class="form-field"><label for="setShiftRpm">เตือนเปลี่ยนเกียร์ Shift (RPM)</label><input type="number" id="setShiftRpm" min="3000" max="7800" step="100"/></div>
+          <div class="form-field"><label for="setEctPreWarn">เตือนความร้อนขั้น 1 - ส้ม (°C)</label><input type="number" id="setEctPreWarn" min="80" max="115" step="1"/></div>
+          <div class="form-field"><label for="setEctAlert">เตือนความร้อนวิกฤต - แดง (°C)</label><input type="number" id="setEctAlert" min="85" max="120" step="1"/></div>
+          <div class="form-field"><label for="setSpeedLimit">เตือนความเร็ว (km/h)</label><input type="number" id="setSpeedLimit" min="60" max="280" step="5"/></div>
+          <div class="form-field"><label for="setVoltAlert">เตือนไฟแบตต่ำ (V)</label><input type="number" id="setVoltAlert" min="10.5" max="13.5" step="0.1"/></div>
+          <label class="form-check">
+            <input type="checkbox" id="setAutoNight" />
+            <span>เปิดโหมดกลางคืนอัตโนมัติตามเวลา (18:30 – 06:00 น.)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="stab_vehicle">
+        <div class="form-grid">
+          <div class="form-field"><label for="setEngineCc">ขนาดเครื่องยนต์ (cc)</label><input type="number" id="setEngineCc" min="600" max="6000" step="50"/></div>
+          <div class="form-field"><label for="setFuelUnit">หน่วยอัตราสิ้นเปลือง</label><select id="setFuelUnit"><option value="kml">km/L (กม./ลิตร)</option><option value="l100">L/100km (ลิตร/100 กม.)</option></select></div>
+          <div class="form-field"><label for="setSpeedCalPct">ชดเชยขนาดล้อ/ยาง (%)</label><input type="number" id="setSpeedCalPct" min="-15" max="15" step="0.5"/></div>
+          <div class="form-field"><label for="setOdoKm">เลขไมล์รวม ODO (km)</label><input type="number" id="setOdoKm" min="0" max="999999" step="0.1"/></div>
+          <label class="form-check">
+            <input type="checkbox" id="setUseGpsCompare" />
+            <span>เปิดแสดงความเร็ว GPS เปรียบเทียบบนแถบเครื่องมือ</span>
+          </label>
+        </div>
+        <div class="obd-section-title">สมุดเช็กระยะหลายรายการ (รอบกำหนด km / ใช้ไปแล้ว km)</div>
+        <div class="svc-list" id="multiSvcList"></div>
+      </div>
+
+      <div class="tab-pane" id="stab_voice">
+        <div class="form-grid">
+          <div class="form-field"><label for="setVoiceMode">เสียงตอนจอด / ดับเครื่อง</label><select id="setVoiceMode"><option value="chime">ปิดเสียงพูด (เฉพาะ Chime)</option><option value="alerts">พูดเฉพาะคำเตือนสำคัญ</option><option value="full">พูดสรุปทริปเต็มรูปแบบ</option></select></div>
+          <div class="form-field"><label for="setParkDelaySec">ตรวจจับจอดรถอัตโนมัติ</label><select id="setParkDelaySec"><option value="0">ปิด (กดปุ่ม/ดับเครื่อง)</option><option value="3">จอดนิ่ง 3 วินาที</option><option value="5">จอดนิ่ง 5 วินาที</option><option value="10">จอดนิ่ง 10 วินาที</option></select></div>
+          <label class="form-check">
+            <input type="checkbox" id="setWarmupReady" />
+            <span>แจ้งเตือนเมื่อเครื่องอุ่นพร้อมใช้งาน (ECT ถึง 75°C)</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setAudioDuck" />
+            <span>ลดเสียงเพลงในจอ Android ชั่วคราวขณะเกจพูดเตือน (Audio Ducking)</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setPersistPeak" />
+            <span>บันทึกค่า Peak Hold ข้ามเซสชัน (เมื่อไม่ได้จำลอง)</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setDemoBeep" />
+            <span>เปิดเสียงเตือนอัตโนมัติระหว่างโหมดจำลอง (Demo)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="stab_ota">
+        <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
+        <div class="obd-status-box">
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v4.0 (Build 3)</div>
+          <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
+        </div>
+        <div class="obd-row">
+          <button type="button" class="btn btn-accent" id="btnCheckOta">🔄 ตรวจหาอัปเดตออนไลน์</button>
+          <button type="button" class="btn btn-dark" id="btnInstallOta" style="display:none;">⬇ ดาวน์โหลดและติดตั้ง APK</button>
+        </div>
+        <div class="obd-section-title">สำรองและส่งออกข้อมูล (Backup &amp; Telemetry)</div>
+        <div class="obd-row">
+          <button type="button" class="btn btn-dark" id="btnExportJson">💾 Export JSON (สำรองค่า)</button>
+          <button type="button" class="btn btn-dark" id="btnExportCsv">📊 Export CSV (กราฟ 60s)</button>
+          <button type="button" class="btn btn-dark" id="btnImportJson">📂 Import JSON</button>
+          <input type="file" id="importJsonFile" accept=".json,application/json" style="display:none;" />
+        </div>
+      </div>
+
       <div class="modal-actions">
         <div class="modal-actions-left">
-          <button type="button" class="btn btn-dark" id="btnResetService">รีเซ็ตระยะเช็กเป็น 0</button>
           <button type="button" class="btn btn-dark" id="btnResetOdo">รีเซ็ต ODO</button>
           <button type="button" class="btn btn-dark" id="btnTestVoice">🔊 ทดสอบเสียง</button>
         </div>
@@ -977,1746 +405,81 @@
     </div>
   </div>
 
-  <!-- Modal เชื่อมต่อ OBD-II / ELM327 -->
+  <!-- Modal เชื่อมต่อ OBD-II / ELM327 + CAN Sniffer -->
   <div class="modal-backdrop" id="obdModal">
     <div class="modal-card">
-      <div class="modal-title"><span>🔌 เชื่อมต่อ OBD-II / ELM327</span><button type="button" class="btn btn-dark" id="btnCloseObd">✕</button></div>
-      <div class="obd-status-box">
-        <div class="obd-status-main" id="obdStatusMain">สถานะ: โหมดจำลอง (Demo / Slider)</div>
-        <div class="obd-status-sub" id="obdStatusSub">พร้อมรับค่าจากแอป Android (ELM327 Bluetooth / Wi-Fi) หรือ Web Bluetooth / WebSocket</div>
+      <div class="modal-title"><span>🔌 เชื่อมต่อ OBD-II &amp; CAN Sniffer</span><button type="button" class="btn btn-dark" id="btnCloseObd">✕</button></div>
+      <div class="modal-tabs" id="obdTabs">
+        <button type="button" class="modal-tab active" data-otab="conn">🔌 เชื่อมต่อ &amp; DTC</button>
+        <button type="button" class="modal-tab" data-otab="sniffer">📡 CAN Sniffer (ATMA)</button>
       </div>
 
-      <div id="obdAndroidPanel" style="display:none; flex-direction:column; gap:8px;">
-        <div class="obd-section-title">BLUETOOTH CLASSIC (ELM327 ที่จับคู่ไว้ในจอ)</div>
-        <div class="obd-row">
-          <button type="button" class="btn btn-dark" id="btnRefreshBt">🔄 รีเฟรชรายการ</button>
-          <button type="button" class="btn btn-dark" id="btnOpenBtSys">⚙ ตั้งค่า Bluetooth จอ</button>
+      <div class="tab-pane active" id="otab_conn">
+        <div class="obd-status-box">
+          <div class="obd-status-main" id="obdStatusMain">สถานะ: โหมดจำลอง (Demo / Slider)</div>
+          <div class="obd-status-sub" id="obdStatusSub">พร้อมรับค่าจากแอป Android (ELM327 Bluetooth / Wi-Fi) หรือ Web Bluetooth / WebSocket</div>
         </div>
-        <div class="obd-dev-list" id="obdPairedList"></div>
-        <div class="obd-row">
-          <input type="text" id="obdManualMac" placeholder="กรอก MAC เช่น 00:1D:A5:68:98:8B"/>
-          <button type="button" class="btn btn-accent" id="btnConnectMac">เชื่อม MAC</button>
+
+        <div id="obdAndroidPanel" style="display:none; flex-direction:column; gap:8px;">
+          <div class="obd-section-title">BLUETOOTH CLASSIC (ELM327 ที่จับคู่ไว้ในจอ)</div>
+          <div class="obd-row">
+            <button type="button" class="btn btn-dark" id="btnRefreshBt">🔄 รีเฟรชรายการ</button>
+            <button type="button" class="btn btn-dark" id="btnOpenBtSys">⚙ ตั้งค่า Bluetooth จอ</button>
+          </div>
+          <div class="obd-dev-list" id="obdPairedList"></div>
+          <div class="obd-row">
+            <input type="text" id="obdManualMac" placeholder="กรอก MAC เช่น 00:1D:A5:68:98:8B"/>
+            <button type="button" class="btn btn-accent" id="btnConnectMac">เชื่อม MAC</button>
+          </div>
+          <div class="obd-section-title">WI-FI ELM327 (สำรองกรณีบลูทูธจอไม่รองรับ)</div>
+          <div class="obd-row">
+            <input type="text" id="obdWifiHost" value="192.168.0.10" placeholder="IP เช่น 192.168.0.10"/>
+            <input type="number" id="obdWifiPort" value="35000" style="max-width:90px;" placeholder="Port"/>
+            <button type="button" class="btn btn-dark" id="btnConnectWifi">เชื่อม Wi-Fi</button>
+          </div>
         </div>
-        <div class="obd-section-title">WI-FI ELM327 (สำรองกรณีบลูทูธจอไม่รองรับ)</div>
-        <div class="obd-row">
-          <input type="text" id="obdWifiHost" value="192.168.0.10" placeholder="IP เช่น 192.168.0.10"/>
-          <input type="number" id="obdWifiPort" value="35000" style="max-width:90px;" placeholder="Port"/>
-          <button type="button" class="btn btn-dark" id="btnConnectWifi">เชื่อม Wi-Fi</button>
+
+        <div id="obdBrowserPanel" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="obd-section-title">เชื่อมต่อผ่านเบราว์เซอร์ (BLE / WEBSOCKET BRIDGE)</div>
+          <div class="obd-row">
+            <button type="button" class="btn btn-accent" id="btnObdBle">📶 เชื่อม ELM327 BLE</button>
+            <input type="text" id="obdWsUrl" value="ws://127.0.0.1:8766" placeholder="ws://127.0.0.1:8766"/>
+            <button type="button" class="btn btn-dark" id="btnObdWs">🌐 เชื่อม WebSocket</button>
+          </div>
         </div>
+
+        <label class="form-check">
+          <input type="checkbox" id="setObdAutoConnect" />
+          <span>เชื่อมต่ออุปกรณ์เดิมอัตโนมัติเมื่อเปิดหน้าปัด</span>
+        </label>
+
+        <div class="obd-section-title">โค้ดไฟเครื่องยนต์ (DTC)</div>
+        <div class="obd-row">
+          <button type="button" class="btn btn-dark" id="btnReadDtc">🔍 อ่านโค้ด DTC</button>
+          <button type="button" class="btn btn-dark" id="btnClearDtc">🧹 ลบโค้ด DTC</button>
+          <button type="button" class="btn btn-dark" id="btnObdDisconnect">⏏ ตัดการเชื่อมต่อ</button>
+        </div>
+        <div class="obd-dtc-box" id="obdDtcBox">ยังไม่ได้อ่านโค้ด (กด "อ่านโค้ด DTC" หลังเชื่อมต่อสำเร็จ)</div>
       </div>
 
-      <div id="obdBrowserPanel" style="display:flex; flex-direction:column; gap:8px;">
-        <div class="obd-section-title">เชื่อมต่อผ่านเบราว์เซอร์ (BLE / WEBSOCKET BRIDGE)</div>
+      <div class="tab-pane" id="otab_sniffer">
+        <div class="obd-status-sub">ดักฟังเฟรม CAN ดิบ (ATMA / AT CRA) เพื่อหา CAN ID ของไฟเลี้ยวหรือเกียร์ CVT (ขณะดักฟังจะหยุดอ่าน PID ชั่วคราว)</div>
         <div class="obd-row">
-          <button type="button" class="btn btn-accent" id="btnObdBle">📶 เชื่อม ELM327 BLE</button>
-          <input type="text" id="obdWsUrl" value="ws://127.0.0.1:8766" placeholder="ws://127.0.0.1:8766"/>
-          <button type="button" class="btn btn-dark" id="btnObdWs">🌐 เชื่อม WebSocket</button>
+          <input type="text" id="canFilterInput" maxlength="8" placeholder="CAN ID เช่น 218 หรือ 312 (เว้นว่าง=ทั้งหมด)" />
+          <button type="button" class="btn btn-accent" id="btnStartSniff">📡 เริ่มสแกน</button>
+          <button type="button" class="btn btn-dark" id="btnStopSniff">⏹ หยุด</button>
+          <button type="button" class="btn btn-dark" id="btnClearSniff">🧹 ล้าง</button>
+          <button type="button" class="btn btn-dark" id="btnSaveSniff">💾 บันทึก .txt</button>
         </div>
+        <div class="can-log-box" id="canSnifferBox">กด "เริ่มสแกน" แล้วลองเปิดไฟเลี้ยวซ้าย-ขวาเพื่อดูบิตที่เปลี่ยนค่า...</div>
       </div>
-
-      <label class="form-check">
-        <input type="checkbox" id="setObdAutoConnect" />
-        <span>เชื่อมต่ออุปกรณ์เดิมอัตโนมัติเมื่อเปิดหน้าปัด</span>
-      </label>
-
-      <div class="obd-section-title">โค้ดไฟเครื่องยนต์ (DTC)</div>
-      <div class="obd-row">
-        <button type="button" class="btn btn-dark" id="btnReadDtc">🔍 อ่านโค้ด DTC</button>
-        <button type="button" class="btn btn-dark" id="btnClearDtc">🧹 ลบโค้ด DTC</button>
-        <button type="button" class="btn btn-dark" id="btnObdDisconnect">⏏ ตัดการเชื่อมต่อ</button>
-      </div>
-      <div class="obd-dtc-box" id="obdDtcBox">ยังไม่ได้อ่านโค้ด (กด "อ่านโค้ด DTC" หลังเชื่อมต่อสำเร็จ)</div>
     </div>
   </div>
 
-  <script>
-    const SETTINGS_KEY = "obd2_supercar_settings_v3";
-    const TELEMETRY_KEY = "obd2_supercar_telemetry_v3";
-    const PEAK_KEY = "obd2_supercar_peaks_v3";
-    const HERO_RADIUS = 168;
-    const HERO_CIRC = 2 * Math.PI * HERO_RADIUS;
-    const HERO_SWEEP_ARC = HERO_CIRC * 0.75; // 270° sweep
-
-    const DEFAULT_SETTINGS = {
-      ambient: "gold",
-      night: false,
-      sound: true,
-      demoBeep: false,
-      persistPeak: true,
-      gearMode: "cvt",
-      speedLimit: 120,
-      ectAlert: 100,
-      voltAlert: 11.8,
-      engineCc: 1193,
-      fuelUnit: "kml",
-      voiceMode: "alerts",
-      parkDelaySec: 5,
-      bootTitle: "MITSUBISHI ATTRAGE",
-      serviceIntervalKm: 10000,
-      obdAutoConnect: true,
-      obdLastType: "",
-      obdLastAddress: "",
-      obdLastHost: "192.168.0.10",
-      obdLastPort: 35000
-    };
-    const DEFAULT_TELEMETRY = {
-      activeTrip: "A",
-      tripA: 0,
-      tripB: 0,
-      fuelA: 0,
-      fuelB: 0,
-      odoKm: 0,
-      driveSecA: 0,
-      driveSecB: 0,
-      serviceUsedKm: 0
-    };
-    const DEFAULT_PEAKS = {
-      maxSpeed: 0,
-      peakRpm: 850,
-      peakEct: 86,
-      minVolt: 13.8,
-      peakLoad: 22,
-      peakTps: 15
-    };
-
-    const AMBIENT_PRESETS = {
-      gold:    { accent: "#e2b857", soft: "#f5d061", dark: "#b8860b", glow: "rgba(226,184,87,0.48)", ring: "rgba(226,184,87,0.3)" },
-      ice:     { accent: "#38bdf8", soft: "#7dd3fc", dark: "#0284c7", glow: "rgba(56,189,248,0.48)", ring: "rgba(56,189,248,0.3)" },
-      emerald: { accent: "#34d399", soft: "#6ee7b7", dark: "#059669", glow: "rgba(52,211,153,0.48)", ring: "rgba(52,211,153,0.3)" },
-      red:     { accent: "#ef4444", soft: "#fca5a5", dark: "#991b1b", glow: "rgba(239,68,68,0.52)",  ring: "rgba(239,68,68,0.32)" }
-    };
-
-    const SLIDER_KEYS = ["Rpm", "Speed", "Ect", "Volt", "Load", "Tps"];
-    const clamp = (v, min, max, fb) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
-    };
-    const damp = (rate60, dt) => 1 - Math.pow(1 - rate60, dt * 60);
-
-    function loadSafeObject(key) {
-      try {
-        const raw = localStorage.getItem(key);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function loadSettings() {
-      const p = loadSafeObject(SETTINGS_KEY);
-      return {
-        ambient: AMBIENT_PRESETS[p.ambient] ? p.ambient : DEFAULT_SETTINGS.ambient,
-        night: typeof p.night === "boolean" ? p.night : DEFAULT_SETTINGS.night,
-        sound: typeof p.sound === "boolean" ? p.sound : DEFAULT_SETTINGS.sound,
-        demoBeep: typeof p.demoBeep === "boolean" ? p.demoBeep : DEFAULT_SETTINGS.demoBeep,
-        persistPeak: typeof p.persistPeak === "boolean" ? p.persistPeak : DEFAULT_SETTINGS.persistPeak,
-        gearMode: p.gearMode === "mt" ? "mt" : "cvt",
-        speedLimit: clamp(p.speedLimit, 60, 280, DEFAULT_SETTINGS.speedLimit),
-        ectAlert: clamp(p.ectAlert, 85, 120, DEFAULT_SETTINGS.ectAlert),
-        voltAlert: clamp(p.voltAlert, 10.5, 13.5, DEFAULT_SETTINGS.voltAlert),
-        engineCc: clamp(p.engineCc, 600, 6000, DEFAULT_SETTINGS.engineCc),
-        fuelUnit: p.fuelUnit === "l100" ? "l100" : "kml",
-        voiceMode: (p.voiceMode === "chime" || p.voiceMode === "full") ? p.voiceMode : DEFAULT_SETTINGS.voiceMode,
-        parkDelaySec: clamp(p.parkDelaySec, 0, 30, DEFAULT_SETTINGS.parkDelaySec),
-        bootTitle: typeof p.bootTitle === "string" && p.bootTitle.trim() ? p.bootTitle.trim().slice(0, 28) : DEFAULT_SETTINGS.bootTitle,
-        serviceIntervalKm: clamp(p.serviceIntervalKm, 1000, 50000, DEFAULT_SETTINGS.serviceIntervalKm),
-        obdAutoConnect: typeof p.obdAutoConnect === "boolean" ? p.obdAutoConnect : DEFAULT_SETTINGS.obdAutoConnect,
-        obdLastType: p.obdLastType === "wifi" ? "wifi" : (p.obdLastType === "bt" ? "bt" : ""),
-        obdLastAddress: typeof p.obdLastAddress === "string" ? p.obdLastAddress.trim().slice(0, 32) : "",
-        obdLastHost: typeof p.obdLastHost === "string" && p.obdLastHost.trim() ? p.obdLastHost.trim().slice(0, 64) : DEFAULT_SETTINGS.obdLastHost,
-        obdLastPort: clamp(p.obdLastPort, 1, 65535, DEFAULT_SETTINGS.obdLastPort)
-      };
-    }
-
-    function loadTelemetry() {
-      const p = loadSafeObject(TELEMETRY_KEY);
-      return {
-        activeTrip: p.activeTrip === "B" ? "B" : "A",
-        tripA: clamp(p.tripA, 0, 999999, 0),
-        tripB: clamp(p.tripB, 0, 999999, 0),
-        fuelA: clamp(p.fuelA, 0, 999999, 0),
-        fuelB: clamp(p.fuelB, 0, 999999, 0),
-        odoKm: clamp(p.odoKm, 0, 999999, 0),
-        driveSecA: clamp(p.driveSecA, 0, 99999999, 0),
-        driveSecB: clamp(p.driveSecB, 0, 99999999, 0),
-        serviceUsedKm: clamp(p.serviceUsedKm, 0, 999999, 0)
-      };
-    }
-
-    function loadPeaks(useSaved) {
-      if (!useSaved) return { ...DEFAULT_PEAKS };
-      const p = loadSafeObject(PEAK_KEY);
-      return {
-        maxSpeed: clamp(p.maxSpeed, 0, 350, DEFAULT_PEAKS.maxSpeed),
-        peakRpm: clamp(p.peakRpm, 0, 9000, DEFAULT_PEAKS.peakRpm),
-        peakEct: clamp(p.peakEct, 0, 150, DEFAULT_PEAKS.peakEct),
-        minVolt: clamp(p.minVolt, 8, 16, DEFAULT_PEAKS.minVolt),
-        peakLoad: clamp(p.peakLoad, 0, 100, DEFAULT_PEAKS.peakLoad),
-        peakTps: clamp(p.peakTps, 0, 100, DEFAULT_PEAKS.peakTps)
-      };
-    }
-
-    function saveJson(key, obj) {
-      try { localStorage.setItem(key, JSON.stringify(obj)); } catch {}
-    }
-
-    let settings = loadSettings();
-    let telemetry = loadTelemetry();
-    let peaks = loadPeaks(settings.persistPeak);
-
-    // Cache DOM elements once instead of calling getElementById per frame
-    const dom = {
-      clusterHousing: document.getElementById("clusterHousing"),
-      cockpitBody: document.getElementById("cockpitBody"),
-      bootOverlay: document.getElementById("bootOverlay"),
-      bootTitleText: document.getElementById("bootTitleText"),
-      cleanToast: document.getElementById("cleanToast"),
-      cleanHud: document.getElementById("cleanHud"),
-      hudNight: document.getElementById("hudNight"),
-      hudSettings: document.getElementById("hudSettings"),
-      hudExit: document.getElementById("hudExit"),
-      leftPod: document.getElementById("leftPod"),
-      btnNight: document.getElementById("btnNight"),
-      btnSound: document.getElementById("btnSound"),
-      btnDemo: document.getElementById("btnDemo"),
-      btnSweep: document.getElementById("btnSweep"),
-      btnBoot: document.getElementById("btnBoot"),
-      btnClean: document.getElementById("btnClean"),
-      btnObd: document.getElementById("btnObd"),
-      btnSettings: document.getElementById("btnSettings"),
-      btnTurnLeft: document.getElementById("btnTurnLeft"),
-      btnHazard: document.getElementById("btnHazard"),
-      btnTurnRight: document.getElementById("btnTurnRight"),
-      btnParkSummary: document.getElementById("btnParkSummary"),
-      turnLeftPod: document.getElementById("turnLeftPod"),
-      turnRightPod: document.getElementById("turnRightPod"),
-      tripSummaryCard: document.getElementById("tripSummaryCard"),
-      summaryTitle: document.getElementById("summaryTitle"),
-      summaryVoiceBadge: document.getElementById("summaryVoiceBadge"),
-      btnCloseSummary: document.getElementById("btnCloseSummary"),
-      sumDist: document.getElementById("sumDist"),
-      sumTime: document.getElementById("sumTime"),
-      sumFuel: document.getElementById("sumFuel"),
-      sumSpeed: document.getElementById("sumSpeed"),
-      sumSvc: document.getElementById("sumSvc"),
-      sumHealth: document.getElementById("sumHealth"),
-      sumAlertBox: document.getElementById("sumAlertBox"),
-      btnReplaySummary: document.getElementById("btnReplaySummary"),
-      btnSummaryResetTrip: document.getElementById("btnSummaryResetTrip"),
-      hudObd: document.getElementById("hudObd"),
-      obdModal: document.getElementById("obdModal"),
-      btnCloseObd: document.getElementById("btnCloseObd"),
-      obdStatusMain: document.getElementById("obdStatusMain"),
-      obdStatusSub: document.getElementById("obdStatusSub"),
-      obdAndroidPanel: document.getElementById("obdAndroidPanel"),
-      obdBrowserPanel: document.getElementById("obdBrowserPanel"),
-      btnRefreshBt: document.getElementById("btnRefreshBt"),
-      btnOpenBtSys: document.getElementById("btnOpenBtSys"),
-      obdPairedList: document.getElementById("obdPairedList"),
-      obdManualMac: document.getElementById("obdManualMac"),
-      btnConnectMac: document.getElementById("btnConnectMac"),
-      obdWifiHost: document.getElementById("obdWifiHost"),
-      obdWifiPort: document.getElementById("obdWifiPort"),
-      btnConnectWifi: document.getElementById("btnConnectWifi"),
-      btnObdBle: document.getElementById("btnObdBle"),
-      obdWsUrl: document.getElementById("obdWsUrl"),
-      btnObdWs: document.getElementById("btnObdWs"),
-      setObdAutoConnect: document.getElementById("setObdAutoConnect"),
-      btnReadDtc: document.getElementById("btnReadDtc"),
-      btnClearDtc: document.getElementById("btnClearDtc"),
-      btnObdDisconnect: document.getElementById("btnObdDisconnect"),
-      obdDtcBox: document.getElementById("obdDtcBox"),
-      tabTripA: document.getElementById("tabTripA"),
-      tabTripB: document.getElementById("tabTripB"),
-      btnResetTrip: document.getElementById("btnResetTrip"),
-      btnResetPeak: document.getElementById("btnResetPeak"),
-      channelLights: document.getElementById("channelLights"),
-      chanStops: [
-        document.getElementById("chanStop1"),
-        document.getElementById("chanStop2"),
-        document.getElementById("chanStop3")
-      ],
-      heroInnerRing: document.getElementById("heroInnerRing"),
-      heroTrail: document.getElementById("heroTrail"),
-      heroBrandTxt: document.getElementById("heroBrandTxt"),
-      heroCapRing: document.getElementById("heroCapRing"),
-      heroNeedle: document.getElementById("heroNeedle"),
-      heroNeedleShadow: document.getElementById("heroNeedleShadow"),
-      heroTicks: document.getElementById("heroTicks"),
-      subEctDot: document.getElementById("subEctDot"),
-      loadNeedleL: document.getElementById("loadNeedleL"),
-      loadNeedleR: document.getElementById("loadNeedleR"),
-      needleEct: document.getElementById("needleEct"),
-      needleLoad: document.getElementById("needleLoad"),
-      recessedTft: document.getElementById("recessedTft"),
-      valSpeed: document.getElementById("valSpeed"),
-      valGear: document.getElementById("valGear"),
-      valEct: document.getElementById("valEct"),
-      valVolt: document.getElementById("valVolt"),
-      valLoad: document.getElementById("valLoad"),
-      valTps: document.getElementById("valTps"),
-      ecoZoneText: document.getElementById("ecoZoneText"),
-      ecoFill: document.getElementById("ecoFill"),
-      ecoPctText: document.getElementById("ecoPctText"),
-      fuelGroup: document.getElementById("fuelGroup"),
-      instFuelVal: document.getElementById("instFuelVal"),
-      instFuelUnit: document.getElementById("instFuelUnit"),
-      avgFuelVal: document.getElementById("avgFuelVal"),
-      avgFuelUnit: document.getElementById("avgFuelUnit"),
-      tripDist: document.getElementById("tripDist"),
-      odoVal: document.getElementById("odoVal"),
-      driveTimeVal: document.getElementById("driveTimeVal"),
-      avgSpeedVal: document.getElementById("avgSpeedVal"),
-      serviceLeftVal: document.getElementById("serviceLeftVal"),
-      timer0100: document.getElementById("timer0100"),
-      timerBadge: document.getElementById("timerBadge"),
-      timer80120: document.getElementById("timer80120"),
-      ovtBadge: document.getElementById("ovtBadge"),
-      tripMaxSpd: document.getElementById("tripMaxSpd"),
-      peakRpm: document.getElementById("peakRpm"),
-      peakEct: document.getElementById("peakEct"),
-      minVolt: document.getElementById("minVolt"),
-      peakLoad: document.getElementById("peakLoad"),
-      peakTps: document.getElementById("peakTps"),
-      ttCold: document.getElementById("ttCold"),
-      ttTemp: document.getElementById("ttTemp"),
-      ttShift: document.getElementById("ttShift"),
-      ttSpeed: document.getElementById("ttSpeed"),
-      ttVolt: document.getElementById("ttVolt"),
-      ttService: document.getElementById("ttService"),
-      modal: document.getElementById("settingsModal"),
-      setBootTitle: document.getElementById("setBootTitle"),
-      setGearMode: document.getElementById("setGearMode"),
-      setSpeedLimit: document.getElementById("setSpeedLimit"),
-      setEctAlert: document.getElementById("setEctAlert"),
-      setVoltAlert: document.getElementById("setVoltAlert"),
-      setServiceInterval: document.getElementById("setServiceInterval"),
-      setServiceUsed: document.getElementById("setServiceUsed"),
-      setOdoKm: document.getElementById("setOdoKm"),
-      setEngineCc: document.getElementById("setEngineCc"),
-      setFuelUnit: document.getElementById("setFuelUnit"),
-      setVoiceMode: document.getElementById("setVoiceMode"),
-      setParkDelaySec: document.getElementById("setParkDelaySec"),
-      setPersistPeak: document.getElementById("setPersistPeak"),
-      setDemoBeep: document.getElementById("setDemoBeep"),
-      btnCloseSettings: document.getElementById("btnCloseSettings"),
-      btnResetService: document.getElementById("btnResetService"),
-      btnResetOdo: document.getElementById("btnResetOdo"),
-      btnTestVoice: document.getElementById("btnTestVoice"),
-      btnSaveSettings: document.getElementById("btnSaveSettings"),
-      sliders: {},
-      sliderLabels: {}
-    };
-
-    SLIDER_KEYS.forEach(k => {
-      dom.sliders[k] = document.getElementById(`sl${k}`);
-      dom.sliderLabels[k] = document.getElementById(`lbl${k}`);
-    });
-
-    const NS = "http://www.w3.org/2000/svg";
-    function addSvg(p, t, a) {
-      const el = document.createElementNS(NS, t);
-      Object.entries(a).forEach(([k, v]) => el.setAttribute(k, v));
-      p.appendChild(el);
-      return el;
-    }
-
-    const heroLabels = [];
-    const heroMidTicks = [];
-    for (let rpm = 0; rpm <= 8000; rpm += 100) {
-      const ang = (-135 + (rpm / 8000) * 270) * Math.PI / 180;
-      const isMaj = rpm % 1000 === 0;
-      const isMid = rpm % 500 === 0 && !isMaj;
-      const isRed = rpm >= 6500;
-      const line = addSvg(dom.heroTicks, "line", {
-        x1: 200 + 180 * Math.sin(ang),
-        y1: 200 - 180 * Math.cos(ang),
-        x2: 200 + (isMaj ? 155 : isMid ? 163 : 172) * Math.sin(ang),
-        y2: 200 - (isMaj ? 155 : isMid ? 163 : 172) * Math.cos(ang),
-        stroke: isRed ? "#ef4444" : (isMaj ? "#fff" : isMid ? "#e2b857" : "rgba(255,255,255,0.32)"),
-        "stroke-width": isMaj ? 3.5 : isMid ? 2 : 1
-      });
-      if (isMid && !isRed) heroMidTicks.push(line);
-      if (isMaj) {
-        const txt = addSvg(dom.heroTicks, "text", {
-          x: 200 + 134 * Math.sin(ang),
-          y: 208 - 134 * Math.cos(ang),
-          fill: isRed ? "#ef4444" : "#64748b",
-          "font-size": 24,
-          "font-weight": "900",
-          "text-anchor": "middle"
-        });
-        txt.textContent = rpm / 1000;
-        heroLabels.push({ rpm, el: txt, isRed, near: false });
-      }
-    }
-
-    function drawSubTicks(groupId, min, max, step, majStep, redFrom, coldBelow = -999) {
-      const g = document.getElementById(groupId);
-      for (let v = min; v <= max; v += step) {
-        const ang = (-120 + ((v - min) / (max - min)) * 240) * Math.PI / 180;
-        const isMaj = (v - min) % majStep === 0;
-        const isRed = v >= redFrom;
-        const isCold = v < coldBelow;
-        addSvg(g, "line", {
-          x1: 110 + 96 * Math.sin(ang),
-          y1: 110 - 96 * Math.cos(ang),
-          x2: 110 + (isMaj ? 80 : 88) * Math.sin(ang),
-          y2: 110 - (isMaj ? 80 : 88) * Math.cos(ang),
-          stroke: isRed ? "#ef4444" : (isCold ? "#38bdf8" : (isMaj ? "#fff" : "rgba(255,255,255,0.32)")),
-          "stroke-width": isMaj ? 2.5 : 1
-        });
-        if (isMaj) {
-          addSvg(g, "text", {
-            x: 110 + 66 * Math.sin(ang),
-            y: 114 - 66 * Math.cos(ang),
-            fill: isRed ? "#f87171" : (isCold ? "#7dd3fc" : "#cbd5e1"),
-            "font-size": 11,
-            "font-weight": "800",
-            "text-anchor": "middle"
-          }).textContent = v;
-        }
-      }
-    }
-    // Scale 40-120°C matches #slEct (min=40, max=120)
-    drawSubTicks("leftTicks", 40, 120, 2, 20, 100, 70);
-    drawSubTicks("rightTicks", 0, 100, 5, 25, 85);
-
-    dom.heroTrail.setAttribute("stroke-dasharray", HERO_CIRC.toFixed(2));
-    dom.heroTrail.setAttribute("stroke-dashoffset", HERO_CIRC.toFixed(2));
-
-    function updateClusterScale() {
-      const clean = document.body.classList.contains("clean-mode");
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      let scale = 1;
-      if (clean) {
-        scale = Math.min(vw / 1024, vh / 600);
-      } else {
-        const availW = Math.max(320, vw - 20);
-        const availH = Math.max(240, vh - 86);
-        scale = Math.min(1, availW / 1024, availH / 600);
-      }
-      document.documentElement.style.setProperty("--cluster-scale", Math.max(0.3, scale).toFixed(4));
-    }
-    window.addEventListener("resize", updateClusterScale);
-
-    function applyAmbient(key) {
-      const p = AMBIENT_PRESETS[key] || AMBIENT_PRESETS.gold;
-      settings.ambient = AMBIENT_PRESETS[key] ? key : "gold";
-      const r = document.documentElement.style;
-      r.setProperty("--accent", p.accent);
-      r.setProperty("--accent-soft", p.soft);
-      r.setProperty("--accent-dark", p.dark);
-      r.setProperty("--accent-glow", p.glow);
-      dom.chanStops.forEach((el, i) => el.setAttribute("stop-color", i === 1 ? p.soft : p.accent));
-      dom.heroInnerRing.setAttribute("stroke", p.ring);
-      dom.heroTrail.setAttribute("stroke", p.glow);
-      dom.heroBrandTxt.setAttribute("fill", p.accent);
-      dom.heroCapRing.setAttribute("stroke", p.accent);
-      dom.subEctDot.setAttribute("fill", p.accent);
-      dom.loadNeedleL.setAttribute("fill", p.soft);
-      dom.loadNeedleR.setAttribute("fill", p.dark);
-      heroMidTicks.forEach(l => l.setAttribute("stroke", p.accent));
-      document.querySelectorAll(".swatch").forEach(b => b.classList.toggle("active", b.dataset.preset === settings.ambient));
-    }
-
-    function applySettingsUI() {
-      dom.clusterHousing.classList.toggle("night-mode", settings.night);
-      dom.btnNight.textContent = settings.night ? "🌙 กลางคืน: เปิด" : "🌙 กลางคืน: ปิด";
-      dom.btnNight.className = "btn " + (settings.night ? "btn-active-night" : "btn-dark");
-      dom.hudNight.textContent = settings.night ? "☀" : "🌙";
-      dom.btnSound.textContent = settings.sound ? "🔊 เสียง: เปิด" : "🔇 เสียง: ปิด";
-      dom.btnSound.className = "btn " + (settings.sound ? "btn-active-sound" : "btn-dark");
-      dom.bootTitleText.textContent = settings.bootTitle.toUpperCase();
-      dom.tabTripA.classList.toggle("active", telemetry.activeTrip === "A");
-      dom.tabTripB.classList.toggle("active", telemetry.activeTrip === "B");
-    }
-
-    function formatDriveTime(sec) {
-      const total = Math.max(0, Math.floor(sec));
-      const h = Math.floor(total / 3600);
-      const m = Math.floor((total % 3600) / 60);
-      const s = total % 60;
-      const pad = n => String(n).padStart(2, "0");
-      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-    }
-
-    let audioCtx = null;
-    let lastHotBeep = -99999;
-    let lastVoltBeep = -99999;
-    let lastSpeedBeep = -99999;
-
-    async function unlockAudio() {
-      try {
-        if (!audioCtx) {
-          const AC = window.AudioContext || window.webkitAudioContext;
-          if (AC) audioCtx = new AC();
-        }
-        if (audioCtx && audioCtx.state === "suspended") {
-          await audioCtx.resume();
-        }
-      } catch {}
-    }
-
-    function playBeep(freq = 880, dur = 0.12, vol = 0.1) {
-      if (!settings.sound || !audioCtx || audioCtx.state !== "running") return;
-      try {
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(vol, now + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.onended = () => {
-          osc.disconnect();
-          gain.disconnect();
-        };
-        osc.start(now);
-        osc.stop(now + dur + 0.01);
-      } catch {}
-    }
-    window.addEventListener("pointerdown", () => { unlockAudio(); }, { once: true });
-
-    async function playEvChime(kind) {
-      if (!settings.sound) return;
-      await unlockAudio();
-      if (!audioCtx || audioCtx.state !== "running") return;
-      const notes = kind === "shutdown"
-        ? [783.99, 659.25, 523.25]
-        : [523.25, 659.25, 783.99];
-      notes.forEach((freq, idx) => {
-        try {
-          const t0 = audioCtx.currentTime + idx * 0.12;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(freq, t0);
-          gain.gain.setValueAtTime(0.0001, t0);
-          gain.gain.linearRampToValueAtTime(0.065, t0 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.onended = () => { osc.disconnect(); gain.disconnect(); };
-          osc.start(t0);
-          osc.stop(t0 + 0.3);
-        } catch {}
-      });
-    }
-
-    function speakClusterText(text) {
-      if (!settings.sound || !text) return;
-      if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.speak === "function") {
-        try { window.AndroidOBD.speak(text); return; } catch {}
-      }
-      if ("speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.lang = "th-TH";
-          utter.rate = 1.0;
-          const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-          const thVoice = voices.find(v => v.lang && v.lang.toLowerCase().indexOf("th") === 0);
-          if (thVoice) utter.voice = thVoice;
-          window.speechSynthesis.speak(utter);
-        } catch {}
-      }
-    }
-
-    const driveMonitor = {
-      hasDriven: false,
-      stationarySec: 0,
-      parkShownForTrip: false,
-      shutdownShown: false,
-      prevRpmHigh: false,
-      summaryTimer: null,
-      lastSpeechText: "",
-      manualOpenedAtMs: 0
-    };
-
-    function getSummaryVoiceBadgeLabel() {
-      if (settings.voiceMode === "chime") return "🎵 เฉพาะ Chime";
-      if (settings.voiceMode === "full") return "🗣 สรุปเต็มรูปแบบ";
-      return "🔊 เตือนสำคัญ";
-    }
-
-    function closeTripSummary() {
-      clearTimeout(driveMonitor.summaryTimer);
-      dom.tripSummaryCard.classList.remove("show");
-    }
-
-    function buildSummaryReport(reason) {
-      const isA = telemetry.activeTrip === "A";
-      const tripDist = isA ? telemetry.tripA : telemetry.tripB;
-      const tripFuel = isA ? telemetry.fuelA : telemetry.fuelB;
-      const driveSec = isA ? telemetry.driveSecA : telemetry.driveSecB;
-      const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
-      const svcLeft = settings.serviceIntervalKm - telemetry.serviceUsedKm;
-      const isKml = settings.fuelUnit === "kml";
-      const fuelStr = (tripDist >= 0.05 && tripFuel > 0.0001)
-        ? (isKml ? `${Math.min(99.9, tripDist / tripFuel).toFixed(1)} km/L` : `${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} L/100`)
-        : `--.- ${isKml ? "km/L" : "L/100"}`;
-
-      const c = Math.round(curr.ect);
-      const vNum = curr.volt;
-      const v = vNum.toFixed(1);
-
-      const alerts = [];
-      const spokenAlerts = [];
-      if (turnSignals.hazard || turnSignals.left || turnSignals.right) {
-        alerts.push("⚠ ไฟฉุกเฉินหรือไฟเลี้ยวยังเปิดค้างอยู่");
-        spokenAlerts.push("ไฟฉุกเฉินหรือไฟเลี้ยวยังเปิดค้างอยู่");
-      }
-      if (c >= settings.ectAlert - 2) {
-        alerts.push(`🌡 น้ำหล่อเย็นยังร้อน (${c}°C) แนะนำเดินเบาระบายความร้อนก่อนดับเครื่อง`);
-        spokenAlerts.push(`อุณหภูมิเครื่องยนต์ยังสูง อยู่ที่ ${c} องศา แนะนำเดินเบาระบายความร้อนสักครู่ก่อนดับเครื่อง`);
-      }
-      if (vNum < settings.voltAlert) {
-        alerts.push(`🔋 แรงดันแบตเตอรี่ต่ำ (${v}V)`);
-        spokenAlerts.push(`แรงดันแบตเตอรี่ต่ำ อยู่ที่ ${v} โวลต์`);
-      }
-      if (svcLeft <= 500) {
-        if (svcLeft <= 0) {
-          alerts.push("🔧 เกินกำหนดเช็กระยะเปลี่ยนถ่ายน้ำมันเครื่องแล้ว");
-          spokenAlerts.push("เกินกำหนดเช็กระยะแล้ว");
-        } else {
-          const leftKm = Math.round(svcLeft);
-          alerts.push(`🔧 เหลือ ${leftKm} km จะถึงกำหนดเช็กระยะ`);
-          spokenAlerts.push(`เหลืออีก ${leftKm} กิโลเมตร จะถึงกำหนดเช็กระยะ`);
-        }
-      }
-      if (reason === "shutdown" || reason === "manual") {
-        if (isLiveObd) {
-          alerts.push("🔌 หากจอดหลายวัน แนะนำถอดหัวอ่าน ELM327 เพื่อกันไฟแบตเตอรี่หมด");
-        }
-      }
-
-      let speech = "";
-      if (settings.voiceMode === "alerts") {
-        if (spokenAlerts.length > 0) {
-          speech = "แจ้งเตือนก่อนดับเครื่องครับ " + spokenAlerts.join(" และ ") + " ครับ";
-        } else if (reason === "shutdown") {
-          speech = isLiveObd
-            ? "ดับเครื่องเรียบร้อย อย่าลืมปิดไฟและถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ"
-            : "ดับเครื่องเรียบร้อย เดินทางปลอดภัยนะครับ";
-        } else if (reason === "manual") {
-          speech = `สภาพรถปกติครับ ทริปนี้วิ่งไป ${tripDist.toFixed(1)} กิโลเมตร พร้อมดับเครื่องยนต์ครับ`;
-        }
-      } else if (settings.voiceMode === "full") {
-        const mins = Math.max(1, Math.round(driveSec / 60));
-        const fuelSpeech = (tripDist >= 0.05 && tripFuel > 0.0001)
-          ? (isKml ? ` อัตราสิ้นเปลืองเฉลี่ย ${Math.min(99.9, tripDist / tripFuel).toFixed(1)} กิโลเมตรต่อลิตร` : ` สิ้นเปลืองเฉลี่ย ${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} ลิตรต่อร้อยกิโลเมตร`)
-          : "";
-        const prefix = reason === "shutdown" ? "ดับเครื่องแล้วครับ" : "จอดเรียบร้อยแล้วครับ";
-        speech = `${prefix} ทริปนี้ขับไป ${tripDist.toFixed(1)} กิโลเมตร ใช้เวลา ${mins} นาที${fuelSpeech}`;
-        if (spokenAlerts.length > 0) speech += ` แจ้งเตือน ${spokenAlerts.join(" และ ")}`;
-        if (reason === "shutdown" && isLiveObd) speech += " และอย่าลืมถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ";
-      }
-
-      return {
-        distStr: `${tripDist.toFixed(2)} km`,
-        timeStr: formatDriveTime(driveSec),
-        fuelStr,
-        speedStr: `${Math.round(avgSpeed)} / ${peaks.maxSpeed} km/h`,
-        svcStr: `${Math.round(svcLeft)} km`,
-        healthStr: `${v}V / ${c}°C`,
-        alerts,
-        speech
-      };
-    }
-
-    function openTripSummary(reason) {
-      const rep = buildSummaryReport(reason);
-      dom.summaryTitle.textContent = reason === "shutdown"
-        ? "⏻ ดับเครื่องยนต์แล้ว • สรุปทริป"
-        : "🅿 จอดรถเรียบร้อย • สรุปทริป";
-      dom.summaryVoiceBadge.textContent = getSummaryVoiceBadgeLabel();
-      dom.sumDist.textContent = rep.distStr;
-      dom.sumTime.textContent = rep.timeStr;
-      dom.sumFuel.textContent = rep.fuelStr;
-      dom.sumSpeed.textContent = rep.speedStr;
-      dom.sumSvc.textContent = rep.svcStr;
-      dom.sumHealth.textContent = rep.healthStr;
-
-      if (rep.alerts.length > 0) {
-        dom.sumAlertBox.className = "summary-alert warn";
-        dom.sumAlertBox.textContent = rep.alerts.join("\n");
-      } else {
-        dom.sumAlertBox.className = "summary-alert ok";
-        dom.sumAlertBox.textContent = "✓ สภาพรถปกติ พร้อมดับเครื่องยนต์อย่างปลอดภัย";
-      }
-
-      driveMonitor.lastSpeechText = rep.speech;
-      if (reason === "manual") driveMonitor.manualOpenedAtMs = performance.now();
-      dom.tripSummaryCard.classList.add("show");
-      clearTimeout(driveMonitor.summaryTimer);
-      driveMonitor.summaryTimer = setTimeout(closeTripSummary, 9000);
-
-      playEvChime(reason === "shutdown" ? "shutdown" : "park");
-      if (rep.speech) speakClusterText(rep.speech);
-    }
-
-    const accel0100 = {
-      id: "0100",
-      startSpeed: 3,
-      resetBelow: 1,
-      targetSpeed: 100,
-      rearmBelow: 1,
-      state: "ready",
-      startMs: 0,
-      canRearm: false,
-      beepFreq: 1200,
-      elVal: dom.timer0100,
-      elBadge: dom.timerBadge
-    };
-    const accel80120 = {
-      id: "80120",
-      startSpeed: 80,
-      resetBelow: 75,
-      targetSpeed: 120,
-      rearmBelow: 75,
-      state: "ready",
-      startMs: 0,
-      canRearm: false,
-      beepFreq: 1350,
-      elVal: dom.timer80120,
-      elBadge: dom.ovtBadge
-    };
-
-    let lastFrameMs = performance.now(), saveAccumSec = 0;
-    const target = { rpm: 850, speed: 0, ect: 86, volt: 13.8, load: 22, tps: 15 };
-    const curr   = { rpm: 0,   speed: 0, ect: 40, volt: 13.8, load: 0,  tps: 0  };
-    let isAuto = true, isLiveObd = false, isSweeping = false, isBooting = true, resumeAutoAfterBoot = true, tick = 0;
-    let preSweepTarget = null;
-
-    const prevView = {};
-    function setText(key, el, val) {
-      if (prevView[key] !== val) {
-        prevView[key] = val;
-        el.textContent = val;
-      }
-    }
-    function setClass(key, el, val) {
-      if (prevView[key] !== val) {
-        prevView[key] = val;
-        el.className = val;
-      }
-    }
-    function setAttr(key, el, attr, val) {
-      if (prevView[key] !== val) {
-        prevView[key] = val;
-        el.setAttribute(attr, val);
-      }
-    }
-
-    function setTimerBadge(tr, stateClass, label) {
-      setClass(`tBadgeCls_${tr.id}`, tr.elBadge, `timer-badge ${stateClass}`.trim());
-      setText(`tBadgeTxt_${tr.id}`, tr.elBadge, label);
-    }
-
-    function resetSpeedTimer(tr, currentSpeed) {
-      tr.canRearm = false;
-      tr.state = currentSpeed <= tr.resetBelow ? "ready" : "idle";
-      setText(`tVal_${tr.id}`, tr.elVal, "0.00s");
-      setTimerBadge(tr, tr.state === "ready" ? "ready" : "", tr.state === "ready" ? "RDY" : "STOP");
-    }
-
-    function updateSpeedTimer(tr, s, nowMs) {
-      if ((tr.state === "idle" || tr.state === "running") && s <= tr.resetBelow) {
-        tr.state = "ready";
-        setText(`tVal_${tr.id}`, tr.elVal, "0.00s");
-        setTimerBadge(tr, "ready", "RDY");
-      } else if (tr.state === "done") {
-        if (s <= tr.rearmBelow) tr.canRearm = true;
-        else if (tr.canRearm && s >= tr.startSpeed) {
-          tr.canRearm = false;
-          tr.state = "running";
-          tr.startMs = nowMs;
-          setText(`tVal_${tr.id}`, tr.elVal, "0.00s");
-          setTimerBadge(tr, "running", "RUN");
-        }
-      } else if (tr.state === "ready" && s >= tr.startSpeed) {
-        tr.state = "running";
-        tr.startMs = nowMs;
-        setTimerBadge(tr, "running", "RUN");
-      } else if (tr.state === "running") {
-        const elapsed = (nowMs - tr.startMs) / 1000;
-        setText(`tVal_${tr.id}`, tr.elVal, `${elapsed.toFixed(2)}s`);
-        if (s >= tr.targetSpeed) {
-          tr.state = "done";
-          tr.canRearm = false;
-          setTimerBadge(tr, "done", "DONE");
-          playBeep(tr.beepFreq, 0.18, 0.11);
-        }
-      }
-    }
-
-    function estimateFuelLph(rpm, loadPct, tpsPct, speedKmh) {
-      if (rpm < 250) return 0;
-      // Deceleration fuel cut-off (coasting off-throttle)
-      if (tpsPct <= 2 && speedKmh >= 25 && rpm >= 1300) return 0;
-      const dispL = settings.engineCc / 1000;
-      const ve = 0.78 + (loadPct / 100) * 0.14;
-      const effLoad = Math.max(8, loadPct) / 100;
-      const airLPerSec = (dispL * rpm / 120) * effLoad * ve;
-      const afr = tpsPct > 70 ? 12.6 : 14.7;
-      const fuelGPerSec = (airLPerSec * 1.18) / afr;
-      return (fuelGPerSec / 745) * 3600;
-    }
-
-    function syncSlidersToTarget() {
-      SLIDER_KEYS.forEach(k => {
-        const raw = target[k.toLowerCase()];
-        const val = k === "Volt" ? raw.toFixed(1) : String(Math.round(raw));
-        setText(`lbl_${k}`, dom.sliderLabels[k], val);
-        if (dom.sliders[k].value !== val) dom.sliders[k].value = val;
-      });
-    }
-
-    function updateTelemetryDom() {
-      const isA = telemetry.activeTrip === "A";
-      const tripDist = isA ? telemetry.tripA : telemetry.tripB;
-      const tripFuel = isA ? telemetry.fuelA : telemetry.fuelB;
-      const driveSec = isA ? telemetry.driveSecA : telemetry.driveSecB;
-      const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
-      const svcLeft = settings.serviceIntervalKm - telemetry.serviceUsedKm;
-
-      setText("tripDist", dom.tripDist, `${tripDist.toFixed(2)} km`);
-      setText("odoVal", dom.odoVal, `${telemetry.odoKm.toFixed(1)} km`);
-      setText("driveTimeVal", dom.driveTimeVal, formatDriveTime(driveSec));
-      setText("avgSpeedVal", dom.avgSpeedVal, avgSpeed.toFixed(1));
-      setText("serviceLeftVal", dom.serviceLeftVal, `${Math.round(svcLeft)} km`);
-      setClass("serviceLeftCls", dom.serviceLeftVal, "trip-val " + (svcLeft <= 0 ? "warn" : (svcLeft <= 500 ? "accent" : "green")));
-
-      const isKml = settings.fuelUnit === "kml";
-      setText("avgFuelUnit", dom.avgFuelUnit, isKml ? "km/L" : "L/100");
-      if (tripDist >= 0.05 && tripFuel > 0.0001) {
-        const avgVal = isKml ? Math.min(99.9, tripDist / tripFuel) : Math.min(99.9, (tripFuel / tripDist) * 100);
-        setText("avgFuelVal", dom.avgFuelVal, avgVal.toFixed(1));
-      } else {
-        setText("avgFuelVal", dom.avgFuelVal, "--.-");
-      }
-
-      setText("tripMaxSpd", dom.tripMaxSpd, String(peaks.maxSpeed));
-      setText("peakRpm", dom.peakRpm, String(peaks.peakRpm));
-      setText("peakEct", dom.peakEct, `${peaks.peakEct}°C`);
-      setText("minVolt", dom.minVolt, `${peaks.minVolt.toFixed(1)}V`);
-      setText("peakLoad", dom.peakLoad, `${peaks.peakLoad}%`);
-      setText("peakTps", dom.peakTps, `${peaks.peakTps}%`);
-    }
-
-    function updateVisuals(nowMs, dtSec) {
-      const jitter = (!isSweeping && !isBooting && curr.rpm > 500) ? Math.sin(nowMs * 0.04) * 18 : 0;
-      const r = Math.max(0, Math.min(8000, curr.rpm + jitter));
-      const s = Math.round(curr.speed);
-      const c = Math.round(curr.ect);
-      const vNum = curr.volt;
-      const v = vNum.toFixed(1);
-      const l = Math.round(curr.load);
-      const t = Math.round(curr.tps);
-
-      const isCold = c < 70;
-      const isHot = c >= settings.ectAlert;
-      const isLowVolt = vNum < settings.voltAlert;
-      const isOverSpeed = s >= settings.speedLimit;
-      const svcLeft = settings.serviceIntervalKm - telemetry.serviceUsedKm;
-      const isServiceDue = svcLeft <= 500;
-      const fuelLph = estimateFuelLph(r, curr.load, curr.tps, curr.speed);
-
-      if (!isSweeping && !isBooting) {
-        if (curr.speed > 0.5) {
-          const stepKm = (curr.speed / 3600) * dtSec;
-          telemetry.tripA += stepKm;
-          telemetry.tripB += stepKm;
-          telemetry.odoKm += stepKm;
-          telemetry.serviceUsedKm += stepKm;
-          telemetry.driveSecA += dtSec;
-          telemetry.driveSecB += dtSec;
-        }
-        if (fuelLph > 0) {
-          const stepFuelL = (fuelLph / 3600) * dtSec;
-          telemetry.fuelA += stepFuelL;
-          telemetry.fuelB += stepFuelL;
-        }
-
-        if (!isAuto) {
-          saveAccumSec += dtSec;
-          if (saveAccumSec >= 2) {
-            saveAccumSec = 0;
-            saveJson(TELEMETRY_KEY, telemetry);
-            if (settings.persistPeak) saveJson(PEAK_KEY, peaks);
-          }
-        }
-
-        if (s > peaks.maxSpeed) peaks.maxSpeed = s;
-        if (Math.round(r) > peaks.peakRpm) peaks.peakRpm = Math.round(r);
-        if (c > peaks.peakEct) peaks.peakEct = c;
-        if (vNum < peaks.minVolt) peaks.minVolt = vNum;
-        if (l > peaks.peakLoad) peaks.peakLoad = l;
-        if (t > peaks.peakTps) peaks.peakTps = t;
-
-        updateSpeedTimer(accel0100, s, nowMs);
-        updateSpeedTimer(accel80120, s, nowMs);
-
-        // Smart parking & engine-off summary monitor
-        if (curr.speed >= 8) {
-          driveMonitor.hasDriven = true;
-          driveMonitor.stationarySec = 0;
-          driveMonitor.parkShownForTrip = false;
-          driveMonitor.shutdownShown = false;
-        } else if (curr.speed > 3) {
-          driveMonitor.stationarySec = 0;
-        } else if (driveMonitor.hasDriven && curr.speed <= 1) {
-          driveMonitor.stationarySec += dtSec;
-          if (settings.parkDelaySec > 0 && !driveMonitor.parkShownForTrip && driveMonitor.stationarySec >= settings.parkDelaySec) {
-            driveMonitor.parkShownForTrip = true;
-            openTripSummary("park");
-          }
-        }
-
-        if (r >= 450) {
-          driveMonitor.prevRpmHigh = true;
-          driveMonitor.shutdownShown = false;
-        } else if (r < 250 && driveMonitor.prevRpmHigh && curr.speed < 3 && !driveMonitor.shutdownShown && (driveMonitor.hasDriven || isLiveObd)) {
-          driveMonitor.prevRpmHigh = false;
-          driveMonitor.shutdownShown = true;
-          openTripSummary("shutdown");
-        }
-
-        if (dom.tripSummaryCard.classList.contains("show") && curr.speed >= 6 && (nowMs - driveMonitor.manualOpenedAtMs > 1800)) {
-          closeTripSummary();
-        }
-
-        if (!isAuto || settings.demoBeep) {
-          if (isHot && nowMs - lastHotBeep > 1200) {
-            playBeep(980, 0.12, 0.11);
-            lastHotBeep = nowMs;
-          }
-          if (isLowVolt && nowMs - lastVoltBeep > 2000) {
-            playBeep(620, 0.15, 0.09);
-            lastVoltBeep = nowMs;
-          }
-          if (isOverSpeed && nowMs - lastSpeedBeep > 2600) {
-            playBeep(780, 0.08, 0.07);
-            lastSpeedBeep = nowMs;
-          }
-        }
-      }
-
-      updateTelemetryDom();
-      setAttr("chanOp", dom.channelLights, "opacity", (0.35 + (r / 8000) * 0.65).toFixed(2));
-
-      const rpmDeg = -135 + (r / 8000) * 270;
-      const rpmDegStr = rpmDeg.toFixed(2);
-      setAttr("heroNeedle", dom.heroNeedle, "transform", `rotate(${rpmDegStr} 200 200)`);
-      setAttr("heroShadow", dom.heroNeedleShadow, "transform", `translate(5,9) rotate(${rpmDegStr} 200 200)`);
-
-      const showTrail = r > 10;
-      setAttr("trailOp", dom.heroTrail, "opacity", showTrail ? "1" : "0");
-      if (showTrail) {
-        setAttr("trailOff", dom.heroTrail, "stroke-dashoffset", (HERO_CIRC - (r / 8000) * HERO_SWEEP_ARC).toFixed(2));
-      }
-
-      for (let i = 0; i < heroLabels.length; i++) {
-        const item = heroLabels[i];
-        const near = Math.abs(r - item.rpm) < 520;
-        if (item.near !== near) {
-          item.near = near;
-          item.el.setAttribute("fill", near ? "#fff" : (item.isRed ? "#ef4444" : "#64748b"));
-          item.el.style.filter = near ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))" : "none";
-        }
-      }
-
-      setText("valSpeed", dom.valSpeed, String(s));
-      dom.recessedTft.classList.toggle("speed-warn", !isSweeping && isOverSpeed);
-      const gearText = s === 0
-        ? "GEAR P"
-        : (settings.gearMode === "cvt"
-          ? "GEAR D"
-          : (s < 35 ? "GEAR 1" : s < 70 ? "GEAR 2" : s < 115 ? "GEAR 3" : s < 165 ? "GEAR 4" : "GEAR 5"));
-      setText("valGear", dom.valGear, gearText);
-
-      const ectNorm = Math.min(1, Math.max(0, (curr.ect - 40) / 80));
-      setAttr("needleEct", dom.needleEct, "transform", `rotate(${(-120 + ectNorm * 240).toFixed(2)} 110 110)`);
-      setText("valEct", dom.valEct, `${c}°C`);
-      setClass("valEctCls", dom.valEct, "sub-val-main" + (!isSweeping && isHot ? " warn-text" : (!isSweeping && isCold ? " cold-text" : "")));
-      setText("valVolt", dom.valVolt, `BAT ${v}V`);
-      setClass("valVoltCls", dom.valVolt, "sub-val-sec" + (!isSweeping && isLowVolt ? " warn-text" : ""));
-      setClass("leftPodCls", dom.leftPod, "pod-well sub-size" + (!isSweeping && (isHot || isLowVolt) ? " pod-critical" : ""));
-
-      const loadNorm = Math.min(1, Math.max(0, curr.load / 100));
-      setAttr("needleLoad", dom.needleLoad, "transform", `rotate(${(-120 + loadNorm * 240).toFixed(2)} 110 110)`);
-      setText("valLoad", dom.valLoad, `${l}%`);
-      setText("valTps", dom.valTps, `TPS ${t}%`);
-
-      const pwr = Math.min(100, Math.max(0, Math.round(t * 0.55 + l * 0.45)));
-      setText("ecoPct", dom.ecoPctText, `${pwr}%`);
-      if (prevView.ecoWidth !== pwr) {
-        prevView.ecoWidth = pwr;
-        dom.ecoFill.style.width = `${pwr}%`;
-      }
-      const ecoMode = pwr >= 75 ? "PWR" : (pwr >= 42 ? "NORM" : "ECO");
-      if (prevView.ecoMode !== ecoMode) {
-        prevView.ecoMode = ecoMode;
-        dom.ecoZoneText.textContent = ecoMode;
-        if (ecoMode === "PWR") {
-          dom.ecoZoneText.style.color = "#ef4444";
-          dom.ecoFill.style.background = "linear-gradient(90deg,#f59e0b,#ef4444)";
-        } else if (ecoMode === "NORM") {
-          dom.ecoZoneText.style.color = "var(--accent)";
-          dom.ecoFill.style.background = "linear-gradient(90deg,var(--accent-dark),var(--accent-soft))";
-        } else {
-          dom.ecoZoneText.style.color = "#34d399";
-          dom.ecoFill.style.background = "linear-gradient(90deg,#059669,#34d399)";
-        }
-      }
-
-      if (s < 3) {
-        setText("instFuelVal", dom.instFuelVal, fuelLph.toFixed(1));
-        setText("instFuelUnit", dom.instFuelUnit, "L/h");
-      } else if (fuelLph <= 0.05) {
-        setText("instFuelVal", dom.instFuelVal, settings.fuelUnit === "kml" ? "99.9" : "0.0");
-        setText("instFuelUnit", dom.instFuelUnit, settings.fuelUnit === "kml" ? "km/L" : "L/100");
-      } else {
-        const instVal = settings.fuelUnit === "kml"
-          ? Math.min(99.9, curr.speed / fuelLph)
-          : Math.min(99.9, (fuelLph / curr.speed) * 100);
-        setText("instFuelVal", dom.instFuelVal, instVal.toFixed(1));
-        setText("instFuelUnit", dom.instFuelUnit, settings.fuelUnit === "kml" ? "km/L" : "L/100");
-      }
-
-      // Uniform bulb-check during needle sweep, normal alert state otherwise
-      const bulbTest = isSweeping;
-      setClass("ttCold", dom.ttCold, "tt-icon" + (bulbTest || isCold ? " blue-on" : ""));
-      setClass("ttTemp", dom.ttTemp, "tt-icon" + (bulbTest || isHot ? " red-on" : ""));
-      setClass("ttShift", dom.ttShift, "tt-icon" + (bulbTest || r >= 6200 ? " amber-on" : ""));
-      setClass("ttSpeed", dom.ttSpeed, "tt-icon" + (bulbTest || isOverSpeed ? " amber-on" : ""));
-      setClass("ttVolt", dom.ttVolt, "tt-icon" + (bulbTest || isLowVolt ? " red-on" : ""));
-      setClass("ttService", dom.ttService, "tt-icon" + (bulbTest || svcLeft <= 0 ? " red-on" : (isServiceDue ? " amber-on" : "")));
-
-      const wantLeft = isSweeping || turnSignals.hazard || turnSignals.left;
-      const wantRight = isSweeping || turnSignals.hazard || turnSignals.right;
-      const anyBlink = !isSweeping && (turnSignals.hazard || turnSignals.left || turnSignals.right);
-      const blinkOn = isSweeping || (anyBlink && Math.floor(Math.max(0, nowMs - turnSignals.phaseStartMs) / 420) % 2 === 0);
-      if (anyBlink && blinkOn !== turnSignals.prevBlinkOn) {
-        turnSignals.prevBlinkOn = blinkOn;
-        playBeep(blinkOn ? 1150 : 820, 0.018, blinkOn ? 0.045 : 0.03);
-      } else if (!anyBlink) {
-        turnSignals.prevBlinkOn = false;
-      }
-      setClass("turnLeftPod", dom.turnLeftPod, "turn-pod left" + (wantLeft && blinkOn ? " on" : ""));
-      setClass("turnRightPod", dom.turnRightPod, "turn-pod right" + (wantRight && blinkOn ? " on" : ""));
-    }
-
-    function syncTurnPodsImmediate() {
-      const wantLeft = turnSignals.hazard || turnSignals.left;
-      const wantRight = turnSignals.hazard || turnSignals.right;
-      setClass("turnLeftPod", dom.turnLeftPod, "turn-pod left" + (wantLeft ? " on" : ""));
-      setClass("turnRightPod", dom.turnRightPod, "turn-pod right" + (wantRight ? " on" : ""));
-    }
-
-    function loop(nowMs) {
-      const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
-      lastFrameMs = nowMs;
-
-      if (isAuto && !isSweeping && !isBooting) {
-        tick += 1.44 * dtSec;
-        const th = (Math.sin(tick) + 1) / 2;
-        const w = (Math.sin(tick * 0.42) + 1) / 2;
-        target.rpm = 850 + th * 6300;
-        target.speed = w < 0.08 ? 0 : w * 185 + th * 35;
-        target.ect = 85 + Math.sin(tick * 0.14) * 18 + th * 3;
-        target.volt = 13.4 + Math.sin(tick * 0.18) * 1.1;
-        target.load = 18 + th * 78;
-        target.tps = 8 + th * 88;
-        syncSlidersToTarget();
-      }
-
-      const fastEase = damp(isSweeping ? 0.22 : 0.12, dtSec);
-      const slowEase = damp(isSweeping ? 0.22 : 0.08, dtSec);
-      curr.rpm += (target.rpm - curr.rpm) * fastEase;
-      curr.speed += (target.speed - curr.speed) * fastEase;
-      curr.ect += (target.ect - curr.ect) * slowEase;
-      curr.volt += (target.volt - curr.volt) * slowEase;
-      curr.load += (target.load - curr.load) * fastEase;
-      curr.tps += (target.tps - curr.tps) * fastEase;
-
-      updateVisuals(nowMs, dtSec);
-      requestAnimationFrame(loop);
-    }
-
-    let bootTimer = null, sweepTimer1 = null, sweepTimer2 = null;
-    function runSweep(done) {
-      if (isBooting) return;
-      clearTimeout(sweepTimer1);
-      clearTimeout(sweepTimer2);
-      if (!preSweepTarget) preSweepTarget = { ...target };
-      isSweeping = true;
-      Object.assign(target, { rpm: 8000, speed: 280, ect: 120, load: 100, tps: 100 });
-      sweepTimer1 = setTimeout(() => {
-        Object.assign(target, preSweepTarget);
-        syncSlidersToTarget();
-        sweepTimer2 = setTimeout(() => {
-          isSweeping = false;
-          preSweepTarget = null;
-          if (done) done();
-        }, 620);
-      }, 620);
-    }
-
-    function finishBoot() {
-      clearTimeout(bootTimer);
-      if (!isBooting) return;
-      isBooting = false;
-      dom.bootOverlay.classList.add("fade-out");
-      runSweep(() => {
-        if (resumeAutoAfterBoot) startAuto();
-        else stopAuto();
-      });
-    }
-
-    function runBoot() {
-      clearTimeout(bootTimer);
-      clearTimeout(sweepTimer1);
-      clearTimeout(sweepTimer2);
-      resumeAutoAfterBoot = isAuto;
-      preSweepTarget = resumeAutoAfterBoot
-        ? { rpm: 850, speed: 0, ect: 86, volt: 13.8, load: 22, tps: 15 }
-        : { ...target };
-      isBooting = true;
-      isSweeping = false;
-      dom.bootOverlay.classList.remove("fade-out");
-      Object.assign(curr, { rpm: 0, speed: 0, ect: 40, load: 0, tps: 0 });
-      Object.assign(target, { rpm: 0, speed: 0, ect: 40, load: 0, tps: 0 });
-      bootTimer = setTimeout(finishBoot, 1500);
-    }
-    dom.bootOverlay.onclick = finishBoot;
-
-    let cleanToastTimer = null;
-    let cleanHudTimer = null;
-    function showCleanHud() {
-      if (!document.body.classList.contains("clean-mode")) return;
-      clearTimeout(cleanHudTimer);
-      dom.cleanHud.classList.add("visible");
-      cleanHudTimer = setTimeout(() => {
-        if (!dom.modal.classList.contains("open") && !dom.obdModal.classList.contains("open")) {
-          dom.cleanHud.classList.remove("visible");
-        }
-      }, 3000);
-    }
-
-    function setCleanMode(on) {
-      clearTimeout(cleanToastTimer);
-      clearTimeout(cleanHudTimer);
-      document.body.classList.toggle("clean-mode", on);
-      dom.cleanToast.classList.toggle("show", on);
-      updateClusterScale();
-      if (on) {
-        showCleanHud();
-        cleanToastTimer = setTimeout(() => dom.cleanToast.classList.remove("show"), 2200);
-      } else {
-        dom.cleanHud.classList.remove("visible");
-      }
-    }
-
-    dom.clusterHousing.addEventListener("pointerdown", e => {
-      if (document.body.classList.contains("clean-mode") && !e.target.closest(".boot-overlay")) {
-        showCleanHud();
-      }
-    });
-    dom.cleanHud.addEventListener("pointerenter", () => clearTimeout(cleanHudTimer));
-    dom.cleanHud.addEventListener("pointerleave", showCleanHud);
-    dom.hudNight.onclick = () => { dom.btnNight.click(); showCleanHud(); };
-    dom.hudSettings.onclick = () => { openModal(); };
-    dom.hudExit.onclick = () => setCleanMode(false);
-
-    let lastTap = 0;
-    let ignoreDblClickUntil = 0;
-    dom.cockpitBody.addEventListener("dblclick", e => {
-      if (Date.now() < ignoreDblClickUntil) return;
-      if (!e.target.closest("button,input,select,.boot-overlay")) {
-        setCleanMode(!document.body.classList.contains("clean-mode"));
-      }
-    });
-    dom.cockpitBody.addEventListener("touchend", e => {
-      if (e.target.closest("button,input,select,.boot-overlay")) return;
-      const now = Date.now();
-      if (now - lastTap < 300) {
-        e.preventDefault();
-        ignoreDblClickUntil = now + 500;
-        lastTap = 0;
-        setCleanMode(!document.body.classList.contains("clean-mode"));
-      } else {
-        lastTap = now;
-      }
-    });
-
-    dom.btnClean.onclick = () => setCleanMode(true);
-    window.addEventListener("keydown", e => {
-      if (e.key === "Escape") {
-        setCleanMode(false);
-        dom.modal.classList.remove("open");
-        dom.obdModal.classList.remove("open");
-        closeTripSummary();
-      }
-    });
-
-    function openModal() {
-      dom.setBootTitle.value = settings.bootTitle;
-      dom.setGearMode.value = settings.gearMode;
-      dom.setSpeedLimit.value = settings.speedLimit;
-      dom.setEctAlert.value = settings.ectAlert;
-      dom.setVoltAlert.value = settings.voltAlert;
-      dom.setServiceInterval.value = settings.serviceIntervalKm;
-      dom.setServiceUsed.value = Math.round(telemetry.serviceUsedKm);
-      dom.setOdoKm.value = telemetry.odoKm.toFixed(1);
-      dom.setEngineCc.value = settings.engineCc;
-      dom.setFuelUnit.value = settings.fuelUnit;
-      dom.setVoiceMode.value = settings.voiceMode;
-      dom.setParkDelaySec.value = String(settings.parkDelaySec);
-      dom.setPersistPeak.checked = settings.persistPeak;
-      dom.setDemoBeep.checked = settings.demoBeep;
-      dom.modal.classList.add("open");
-    }
-
-    function saveModalSettings() {
-      const t = dom.setBootTitle.value.trim();
-      settings.bootTitle = t ? t.slice(0, 28) : DEFAULT_SETTINGS.bootTitle;
-      settings.gearMode = dom.setGearMode.value === "mt" ? "mt" : "cvt";
-      settings.speedLimit = clamp(dom.setSpeedLimit.value, 60, 280, DEFAULT_SETTINGS.speedLimit);
-      settings.ectAlert = clamp(dom.setEctAlert.value, 85, 120, DEFAULT_SETTINGS.ectAlert);
-      settings.voltAlert = clamp(dom.setVoltAlert.value, 10.5, 13.5, DEFAULT_SETTINGS.voltAlert);
-      settings.serviceIntervalKm = clamp(dom.setServiceInterval.value, 1000, 50000, DEFAULT_SETTINGS.serviceIntervalKm);
-      settings.engineCc = clamp(dom.setEngineCc.value, 600, 6000, DEFAULT_SETTINGS.engineCc);
-      settings.fuelUnit = dom.setFuelUnit.value === "l100" ? "l100" : "kml";
-      const vm = dom.setVoiceMode.value;
-      settings.voiceMode = (vm === "chime" || vm === "full") ? vm : "alerts";
-      settings.parkDelaySec = clamp(dom.setParkDelaySec.value, 0, 30, 5);
-      settings.persistPeak = Boolean(dom.setPersistPeak.checked);
-      settings.demoBeep = Boolean(dom.setDemoBeep.checked);
-      telemetry.serviceUsedKm = clamp(dom.setServiceUsed.value, 0, 999999, telemetry.serviceUsedKm);
-      telemetry.odoKm = clamp(dom.setOdoKm.value, 0, 999999, telemetry.odoKm);
-      saveJson(SETTINGS_KEY, settings);
-      saveJson(TELEMETRY_KEY, telemetry);
-      if (settings.persistPeak) saveJson(PEAK_KEY, peaks);
-      applySettingsUI();
-      updateTelemetryDom();
-      dom.modal.classList.remove("open");
-      showCleanHud();
-    }
-
-    dom.btnSettings.onclick = openModal;
-    dom.btnCloseSettings.onclick = () => { dom.modal.classList.remove("open"); showCleanHud(); };
-    dom.modal.addEventListener("click", e => { if (e.target === dom.modal) { dom.modal.classList.remove("open"); showCleanHud(); } });
-    dom.modal.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") saveModalSettings(); });
-    dom.btnSaveSettings.onclick = saveModalSettings;
-    dom.btnResetService.onclick = () => { dom.setServiceUsed.value = 0; };
-    dom.btnResetOdo.onclick = () => { dom.setOdoKm.value = "0.0"; };
-    dom.btnTestVoice.onclick = async () => {
-      const prevMode = settings.voiceMode;
-      const tempMode = dom.setVoiceMode.value;
-      settings.voiceMode = (tempMode === "chime" || tempMode === "full") ? tempMode : "alerts";
-      await playEvChime("park");
-      if (settings.voiceMode !== "chime") {
-        speakClusterText("ทดสอบระบบเสียงเตือนครับ สภาพรถปกติ พร้อมเดินทางครับ");
-      }
-      settings.voiceMode = prevMode;
-    };
-
-    document.querySelectorAll(".swatch").forEach(b => {
-      b.onclick = () => {
-        applyAmbient(b.dataset.preset);
-        saveJson(SETTINGS_KEY, settings);
-      };
-    });
-    dom.btnNight.onclick = () => {
-      settings.night = !settings.night;
-      applySettingsUI();
-      saveJson(SETTINGS_KEY, settings);
-    };
-    dom.btnSound.onclick = async () => {
-      settings.sound = !settings.sound;
-      applySettingsUI();
-      saveJson(SETTINGS_KEY, settings);
-      if (settings.sound) {
-        await unlockAudio();
-        playBeep(880, 0.08, 0.09);
-      }
-    };
-
-    function startAuto() { isAuto = true; isLiveObd = false; dom.btnDemo.textContent = "⏸ หยุดจำลอง"; updateObdUiState("demo", "โหมดจำลอง (Demo / Slider)", "พร้อมเชื่อมต่อ ELM327 ได้ตลอดเวลา"); }
-    function stopAuto()  { isAuto = false; dom.btnDemo.textContent = "▶ เริ่มจำลอง"; }
-    dom.btnDemo.onclick = () => (isAuto ? stopAuto() : startAuto());
-    dom.btnSweep.onclick = () => runSweep();
-    dom.btnBoot.onclick = () => runBoot();
-
-    dom.tabTripA.onclick = () => { telemetry.activeTrip = "A"; saveJson(TELEMETRY_KEY, telemetry); applySettingsUI(); updateTelemetryDom(); };
-    dom.tabTripB.onclick = () => { telemetry.activeTrip = "B"; saveJson(TELEMETRY_KEY, telemetry); applySettingsUI(); updateTelemetryDom(); };
-
-    dom.fuelGroup.onclick = () => {
-      settings.fuelUnit = settings.fuelUnit === "kml" ? "l100" : "kml";
-      saveJson(SETTINGS_KEY, settings);
-      updateTelemetryDom();
-    };
-
-    dom.btnResetTrip.onclick = () => {
-      if (telemetry.activeTrip === "A") { telemetry.tripA = 0; telemetry.fuelA = 0; telemetry.driveSecA = 0; }
-      else { telemetry.tripB = 0; telemetry.fuelB = 0; telemetry.driveSecB = 0; }
-      const s = Math.round(curr.speed);
-      resetSpeedTimer(accel0100, s);
-      resetSpeedTimer(accel80120, s);
-      saveJson(TELEMETRY_KEY, telemetry);
-      updateTelemetryDom();
-    };
-
-    dom.btnResetPeak.onclick = () => {
-      peaks.maxSpeed = Math.round(curr.speed);
-      peaks.peakRpm = Math.round(curr.rpm);
-      peaks.peakEct = Math.round(curr.ect);
-      peaks.minVolt = curr.volt;
-      peaks.peakLoad = Math.round(curr.load);
-      peaks.peakTps = Math.round(curr.tps);
-      if (settings.persistPeak) saveJson(PEAK_KEY, peaks);
-      updateTelemetryDom();
-    };
-
-    SLIDER_KEYS.forEach(k => {
-      dom.sliders[k].addEventListener("input", e => {
-        if (isAuto) stopAuto();
-        const val = parseFloat(e.target.value);
-        if (isSweeping && preSweepTarget) {
-          preSweepTarget[k.toLowerCase()] = val;
-        } else {
-          target[k.toLowerCase()] = val;
-        }
-        setText(`lbl_${k}`, dom.sliderLabels[k], k === "Volt" ? val.toFixed(1) : String(Math.round(val)));
-      });
-    });
-
-    window.addEventListener("pagehide", () => {
-      if (!isAuto) {
-        saveJson(TELEMETRY_KEY, telemetry);
-        if (settings.persistPeak) saveJson(PEAK_KEY, peaks);
-      }
-    });
-
-    // --- OBD-II / ELM327 Bridge & Connection UI ---
-    const hasAndroidObd = () => typeof window.AndroidOBD === "object" && window.AndroidOBD !== null;
-    let obdWs = null;
-    let bleDevice = null;
-    let bleRxChar = null;
-    let bleTxChar = null;
-    let blePollTimer = null;
-
-    function updateObdUiState(state, mainMsg, subMsg) {
-      if (state === "connected") {
-        dom.btnObd.textContent = "🟢 OBD2: เชื่อมต่อแล้ว";
-        dom.btnObd.className = "btn btn-active-obd";
-        dom.hudObd.textContent = "🟢 OBD2";
-      } else if (state === "connecting") {
-        dom.btnObd.textContent = "🟡 OBD2: กำลังเชื่อม...";
-        dom.btnObd.className = "btn btn-warn-obd";
-        dom.hudObd.textContent = "🟡 OBD2";
-      } else if (state === "error" || state === "disconnected") {
-        dom.btnObd.textContent = "🔴 OBD2: ไม่เชื่อมต่อ";
-        dom.btnObd.className = "btn btn-dark";
-        dom.hudObd.textContent = "🔴 OBD2";
-      } else {
-        dom.btnObd.textContent = "🔌 OBD2: จำลอง";
-        dom.btnObd.className = "btn btn-dark";
-        dom.hudObd.textContent = "🔌 OBD2";
-      }
-      if (mainMsg) dom.obdStatusMain.textContent = mainMsg;
-      if (subMsg !== undefined) dom.obdStatusSub.textContent = subMsg;
-    }
-
-    function renderPairedDevices(list) {
-      dom.obdPairedList.innerHTML = "";
-      if (!Array.isArray(list) || list.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "obd-status-sub";
-        empty.textContent = "ไม่พบอุปกรณ์ Bluetooth ที่จับคู่ไว้ — กรุณากด \"ตั้งค่า Bluetooth จอ\" เพื่อจับคู่ OBDII (รหัส 1234 หรือ 0000)";
-        dom.obdPairedList.appendChild(empty);
-        return;
-      }
-      const sorted = list.slice().sort((a, b) => (b.isObdHint ? 1 : 0) - (a.isObdHint ? 1 : 0));
-      sorted.forEach(dev => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "obd-dev-btn" + (dev.isObdHint ? " hint" : "");
-        const left = document.createElement("span");
-        left.textContent = (dev.isObdHint ? "⭐ " : "") + (dev.name || "Unknown Device");
-        const right = document.createElement("span");
-        right.className = "obd-dev-mac";
-        right.textContent = dev.address || "";
-        btn.appendChild(left);
-        btn.appendChild(right);
-        btn.onclick = () => {
-          settings.obdLastType = "bt";
-          settings.obdLastAddress = dev.address || "";
-          saveJson(SETTINGS_KEY, settings);
-          updateObdUiState("connecting", `กำลังเชื่อมต่อ ${dev.name || dev.address}...`, "กำลังลองเชื่อมต่อ Bluetooth SPP...");
-          if (hasAndroidObd()) window.AndroidOBD.connectBluetooth(dev.address || "");
-        };
-        dom.obdPairedList.appendChild(btn);
-      });
-    }
-
-    function refreshAndroidBtList() {
-      if (!hasAndroidObd()) return;
-      try {
-        const raw = window.AndroidOBD.getPairedDevices();
-        renderPairedDevices(JSON.parse(raw || "[]"));
-      } catch (err) {
-        renderPairedDevices([]);
-      }
-    }
-
-    function openObdModal() {
-      const android = hasAndroidObd();
-      dom.obdAndroidPanel.style.display = android ? "flex" : "none";
-      dom.obdBrowserPanel.style.display = android ? "none" : "flex";
-      dom.setObdAutoConnect.checked = settings.obdAutoConnect;
-      dom.obdWifiHost.value = settings.obdLastHost;
-      dom.obdWifiPort.value = settings.obdLastPort;
-      if (settings.obdLastAddress) dom.obdManualMac.value = settings.obdLastAddress;
-      if (android) refreshAndroidBtList();
-      dom.obdModal.classList.add("open");
-    }
-
-    function closeObdModal() {
-      dom.obdModal.classList.remove("open");
-      showCleanHud();
-    }
-
-    dom.btnObd.onclick = openObdModal;
-    dom.hudObd.onclick = openObdModal;
-    dom.btnCloseObd.onclick = closeObdModal;
-    dom.obdModal.addEventListener("click", e => { if (e.target === dom.obdModal) closeObdModal(); });
-    dom.setObdAutoConnect.onchange = () => {
-      settings.obdAutoConnect = Boolean(dom.setObdAutoConnect.checked);
-      saveJson(SETTINGS_KEY, settings);
-    };
-
-    dom.btnRefreshBt.onclick = refreshAndroidBtList;
-    dom.btnOpenBtSys.onclick = () => { if (hasAndroidObd()) window.AndroidOBD.openBluetoothSettings(); };
-    dom.btnConnectMac.onclick = () => {
-      const mac = dom.obdManualMac.value.trim();
-      if (!mac || !hasAndroidObd()) return;
-      settings.obdLastType = "bt";
-      settings.obdLastAddress = mac;
-      saveJson(SETTINGS_KEY, settings);
-      updateObdUiState("connecting", `กำลังเชื่อมต่อ ${mac}...`, "กำลังลองเชื่อมต่อ Bluetooth SPP...");
-      window.AndroidOBD.connectBluetooth(mac);
-    };
-    dom.btnConnectWifi.onclick = () => {
-      const host = dom.obdWifiHost.value.trim() || "192.168.0.10";
-      const port = clamp(dom.obdWifiPort.value, 1, 65535, 35000);
-      if (!hasAndroidObd()) return;
-      settings.obdLastType = "wifi";
-      settings.obdLastHost = host;
-      settings.obdLastPort = port;
-      saveJson(SETTINGS_KEY, settings);
-      updateObdUiState("connecting", `กำลังเชื่อมต่อ Wi-Fi ${host}:${port}...`, "กำลังเชื่อม ELM327 TCP Socket...");
-      window.AndroidOBD.connectWifi(host, port);
-    };
-
-    function disconnectAllObd() {
-      if (hasAndroidObd()) {
-        try { window.AndroidOBD.disconnect(); } catch {}
-      }
-      if (obdWs) {
-        try { obdWs.close(); } catch {}
-        obdWs = null;
-      }
-      clearInterval(blePollTimer);
-      blePollTimer = null;
-      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
-        try { bleDevice.gatt.disconnect(); } catch {}
-      }
-      isLiveObd = false;
-      updateObdUiState("disconnected", "สถานะ: ตัดการเชื่อมต่อแล้ว", "สามารถสลับกลับไปโหมดจำลอง หรือเลือกเชื่อมต่อใหม่ได้");
-    }
-    dom.btnObdDisconnect.onclick = disconnectAllObd;
-
-    dom.btnReadDtc.onclick = () => {
-      dom.obdDtcBox.textContent = "กำลังส่งคำสั่ง 03 เพื่ออ่านโค้ด...";
-      if (hasAndroidObd()) window.AndroidOBD.readDtc();
-      else if (obdWs && obdWs.readyState === 1) obdWs.send(JSON.stringify({ cmd: "readDtc" }));
-      else dom.obdDtcBox.textContent = "กรุณาเชื่อมต่อ ELM327 ก่อนอ่านโค้ด";
-    };
-    let clearDtcConfirmUntil = 0;
-    dom.btnClearDtc.onclick = () => {
-      const now = Date.now();
-      if (now > clearDtcConfirmUntil) {
-        clearDtcConfirmUntil = now + 4000;
-        dom.btnClearDtc.textContent = "⚠ กดอีกครั้งเพื่อยืนยันลบ";
-        setTimeout(() => {
-          if (Date.now() > clearDtcConfirmUntil) dom.btnClearDtc.textContent = "🧹 ลบโค้ด DTC";
-        }, 4100);
-        return;
-      }
-      clearDtcConfirmUntil = 0;
-      dom.btnClearDtc.textContent = "🧹 ลบโค้ด DTC";
-      dom.obdDtcBox.textContent = "กำลังส่งคำสั่ง 04 เพื่อลบโค้ด...";
-      if (hasAndroidObd()) window.AndroidOBD.clearDtc();
-      else if (obdWs && obdWs.readyState === 1) obdWs.send(JSON.stringify({ cmd: "clearDtc" }));
-      else dom.obdDtcBox.textContent = "กรุณาเชื่อมต่อ ELM327 ก่อนลบโค้ด";
-    };
-
-    // WebSocket Bridge option for desktop/Raspberry Pi testing
-    dom.btnObdWs.onclick = () => {
-      const url = dom.obdWsUrl.value.trim();
-      if (!url) return;
-      disconnectAllObd();
-      updateObdUiState("connecting", `กำลังเชื่อมต่อ ${url}...`, "กำลังเชื่อม WebSocket Bridge...");
-      try {
-        obdWs = new WebSocket(url);
-        obdWs.onopen = () => updateObdUiState("connected", `เชื่อมต่อ WebSocket แล้ว (${url})`, "รับข้อมูล Telemetry แบบเรียลไทม์");
-        obdWs.onmessage = ev => {
-          try {
-            const msg = JSON.parse(ev.data);
-            if (msg && msg.type === "dtc") window.OBD2Cluster.onDtcResult(msg);
-            else if (msg && msg.type === "status") window.OBD2Cluster.onStatus(msg);
-            else if (msg) window.OBD2Cluster.onTelemetry(msg);
-          } catch {}
-        };
-        obdWs.onerror = () => updateObdUiState("error", "เชื่อม WebSocket ไม่สำเร็จ", "ตรวจสอบว่า Bridge Server เปิดทำงานอยู่");
-        obdWs.onclose = () => {
-          if (isLiveObd) updateObdUiState("disconnected", "WebSocket ตัดการเชื่อมต่อ", "ขาดการเชื่อมต่อจากเซิร์ฟเวอร์");
-          isLiveObd = false;
-        };
-      } catch (err) {
-        updateObdUiState("error", "URL ไม่ถูกต้อง", String(err.message || err));
-      }
-    };
-
-    // Web Bluetooth (BLE ELM327) option for Chrome Android / Desktop
-    function parseElmPidResponse(raw) {
-      const clean = String(raw || "").replace(/[^0-9A-Fa-f.\r\nV]/g, "").toUpperCase();
-      const lines = clean.split(/[\r\n]+/).filter(Boolean);
-      const out = {};
-      lines.forEach(line => {
-        if (line.indexOf("410C") === 0 && line.length >= 8) {
-          const a = parseInt(line.slice(4, 6), 16), b = parseInt(line.slice(6, 8), 16);
-          if (Number.isFinite(a) && Number.isFinite(b)) out.rpm = ((a * 256) + b) / 4;
-        } else if (line.indexOf("410D") === 0 && line.length >= 6) {
-          const a = parseInt(line.slice(4, 6), 16);
-          if (Number.isFinite(a)) out.speed = a;
-        } else if (line.indexOf("4105") === 0 && line.length >= 6) {
-          const a = parseInt(line.slice(4, 6), 16);
-          if (Number.isFinite(a)) out.ect = a - 40;
-        } else if (line.indexOf("4104") === 0 && line.length >= 6) {
-          const a = parseInt(line.slice(4, 6), 16);
-          if (Number.isFinite(a)) out.load = (a * 100) / 255;
-        } else if (line.indexOf("4111") === 0 && line.length >= 6) {
-          const a = parseInt(line.slice(4, 6), 16);
-          if (Number.isFinite(a)) out.tps = (a * 100) / 255;
-        } else {
-          const m = line.match(/(\d{1,2}\.\d)V/);
-          if (m) out.volt = parseFloat(m[1]);
-        }
-      });
-      return out;
-    }
-
-    dom.btnObdBle.onclick = async () => {
-      if (!navigator.bluetooth) {
-        updateObdUiState("error", "เบราว์เซอร์ไม่รองรับ Web Bluetooth", "ใช้ Chrome บน Android/Windows (ผ่าน HTTPS/localhost) หรือใช้แอป Android APK");
-        return;
-      }
-      disconnectAllObd();
-      updateObdUiState("connecting", "กำลังสแกนหา ELM327 BLE...", "เลือกอุปกรณ์ ELM327 BLE จากหน้าต่างป๊อปอัป");
-      try {
-        const services = [
-          "0000ffe0-0000-1000-8000-00805f9b34fb",
-          "0000fff0-0000-1000-8000-00805f9b34fb",
-          "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
-          "000018f0-0000-1000-8000-00805f9b34fb"
-        ];
-        bleDevice = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: services });
-        const server = await bleDevice.gatt.connect();
-        const gattServices = await server.getPrimaryServices();
-        bleRxChar = null; bleTxChar = null;
-        for (let i = 0; i < gattServices.length; i++) {
-          const chars = await gattServices[i].getCharacteristics();
-          for (let j = 0; j < chars.length; j++) {
-            const c = chars[j];
-            if (c.properties.notify && !bleRxChar) bleRxChar = c;
-            if ((c.properties.write || c.properties.writeWithoutResponse) && !bleTxChar) bleTxChar = c;
-          }
-        }
-        if (!bleRxChar || !bleTxChar) throw new Error("ไม่พบ GATT Characteristic สำหรับ UART");
-        let bleBuf = "";
-        const dec = new TextDecoder();
-        await bleRxChar.startNotifications();
-        bleRxChar.addEventListener("characteristicvaluechanged", e => {
-          bleBuf += dec.decode(e.target.value);
-          if (bleBuf.indexOf(">") !== -1) {
-            const parsed = parseElmPidResponse(bleBuf);
-            bleBuf = "";
-            if (Object.keys(parsed).length > 0) window.OBD2Cluster.onTelemetry(parsed);
-          }
-        });
-        const enc = new TextEncoder();
-        const sendCmd = async cmd => { await bleTxChar.writeValue(enc.encode(cmd + "\r")); };
-        await sendCmd("ATZ");
-        await new Promise(r => setTimeout(r, 700));
-        for (const cmd of ["ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"]) {
-          await sendCmd(cmd);
-          await new Promise(r => setTimeout(r, 150));
-        }
-        const pids = ["010C", "010D", "0111", "0104", "0105", "ATRV"];
-        let idx = 0;
-        blePollTimer = setInterval(() => {
-          sendCmd(pids[idx]).catch(() => {});
-          idx = (idx + 1) % pids.length;
-        }, 120);
-        updateObdUiState("connected", `เชื่อมต่อ BLE: ${bleDevice.name || "ELM327"}`, "กำลังดึงข้อมูล OBD2 แบบเรียลไทม์");
-      } catch (err) {
-        updateObdUiState("error", "เชื่อม BLE ไม่สำเร็จ", String(err.message || err));
-      }
-    };
-
-    const turnSignals = {
-      left: false,
-      right: false,
-      hazard: false,
-      phaseStartMs: 0,
-      prevBlinkOn: false
-    };
-
-    function syncTurnButtons() {
-      dom.btnTurnLeft.className = "btn btn-turn " + (turnSignals.left ? "btn-turn-on" : "btn-dark");
-      dom.btnTurnRight.className = "btn btn-turn " + (turnSignals.right ? "btn-turn-on" : "btn-dark");
-      dom.btnHazard.className = "btn btn-turn " + (turnSignals.hazard ? "btn-hazard-on" : "btn-dark");
-    }
-
-    function toggleTurnMode(mode) {
-      const wasActive = turnSignals[mode];
-      if (mode === "left") {
-        turnSignals.left = !wasActive;
-        if (turnSignals.left) { turnSignals.right = false; turnSignals.hazard = false; }
-      } else if (mode === "right") {
-        turnSignals.right = !wasActive;
-        if (turnSignals.right) { turnSignals.left = false; turnSignals.hazard = false; }
-      } else if (mode === "hazard") {
-        turnSignals.hazard = !wasActive;
-        if (turnSignals.hazard) { turnSignals.left = false; turnSignals.right = false; }
-      }
-      turnSignals.phaseStartMs = lastFrameMs;
-      turnSignals.prevBlinkOn = false;
-      syncTurnButtons();
-      syncTurnPodsImmediate();
-    }
-
-    dom.btnTurnLeft.onclick = () => toggleTurnMode("left");
-    dom.btnTurnRight.onclick = () => toggleTurnMode("right");
-    dom.btnHazard.onclick = () => toggleTurnMode("hazard");
-    dom.turnLeftPod.onclick = () => toggleTurnMode("left");
-    dom.turnRightPod.onclick = () => toggleTurnMode("right");
-    dom.btnParkSummary.onclick = () => openTripSummary("manual");
-    dom.btnCloseSummary.onclick = closeTripSummary;
-    dom.btnReplaySummary.onclick = () => {
-      playEvChime("park");
-      const rep = buildSummaryReport("manual");
-      if (rep.speech) speakClusterText(rep.speech);
-    };
-    dom.btnSummaryResetTrip.onclick = () => {
-      dom.btnResetTrip.click();
-      driveMonitor.hasDriven = false;
-      driveMonitor.stationarySec = 0;
-      driveMonitor.parkShownForTrip = false;
-      closeTripSummary();
-    };
-
-    window.OBD2Cluster = {
-      onTelemetry(data) {
-        if (!data || typeof data !== "object") return;
-        isLiveObd = true;
-        if (isAuto) stopAuto();
-        if (typeof data.rpm === "number" && Number.isFinite(data.rpm)) target.rpm = clamp(data.rpm, 0, 8000, target.rpm);
-        if (typeof data.speed === "number" && Number.isFinite(data.speed)) target.speed = clamp(data.speed, 0, 280, target.speed);
-        if (typeof data.ect === "number" && Number.isFinite(data.ect)) target.ect = clamp(data.ect, 40, 120, target.ect);
-        if (typeof data.volt === "number" && Number.isFinite(data.volt)) target.volt = clamp(data.volt, 10.5, 15.0, target.volt);
-        if (typeof data.load === "number" && Number.isFinite(data.load)) target.load = clamp(data.load, 0, 100, target.load);
-        if (typeof data.tps === "number" && Number.isFinite(data.tps)) target.tps = clamp(data.tps, 0, 100, target.tps);
-        if (typeof data.turnLeft === "boolean" || typeof data.turnRight === "boolean" || typeof data.hazard === "boolean") {
-          const prevAny = turnSignals.left || turnSignals.right || turnSignals.hazard;
-          if (typeof data.turnLeft === "boolean") turnSignals.left = data.turnLeft;
-          if (typeof data.turnRight === "boolean") turnSignals.right = data.turnRight;
-          if (typeof data.hazard === "boolean") turnSignals.hazard = data.hazard;
-          const nextAny = turnSignals.left || turnSignals.right || turnSignals.hazard;
-          if (!prevAny && nextAny) {
-            turnSignals.phaseStartMs = performance.now();
-            turnSignals.prevBlinkOn = false;
-          }
-          syncTurnButtons();
-        }
-        if (!isSweeping && !isBooting) syncSlidersToTarget();
-      },
-      onStatus(info) {
-        if (!info || typeof info !== "object") return;
-        const st = info.state || "disconnected";
-        if (st === "connected") {
-          isLiveObd = true;
-          if (isAuto) stopAuto();
-        } else if (st === "disconnected" || st === "error") {
-          isLiveObd = false;
-        }
-        const sub = [info.message || "", info.protocol ? `โปรโตคอล: ${info.protocol}` : "", info.hz ? `${info.hz} Hz` : ""].filter(Boolean).join(" • ");
-        updateObdUiState(st, info.title || `สถานะ: ${st}`, sub);
-      },
-      onPairedDevices(devices) {
-        try {
-          const list = typeof devices === "string" ? JSON.parse(devices) : devices;
-          renderPairedDevices(list);
-        } catch {}
-      },
-      onDtcResult(res) {
-        if (!res) return;
-        if (!res.ok) {
-          dom.obdDtcBox.textContent = res.message || "อ่าน/ลบโค้ดไม่สำเร็จ";
-          return;
-        }
-        if (res.cleared) {
-          dom.obdDtcBox.textContent = "ส่งคำสั่งลบโค้ด DTC เรียบร้อยแล้ว";
-          return;
-        }
-        const codes = Array.isArray(res.codes) ? res.codes : [];
-        dom.obdDtcBox.textContent = codes.length > 0
-          ? `พบโค้ดผิดปกติ (${codes.length}): ${codes.join(", ")}`
-          : "ไม่พบโค้ดผิดปกติ (No DTC)";
-      }
-    };
-
-    updateClusterScale();
-    applyAmbient(settings.ambient);
-    applySettingsUI();
-    updateTelemetryDom();
-    syncSlidersToTarget();
-    requestAnimationFrame(loop);
-    runBoot();
-
-    if (hasAndroidObd()) {
-      updateObdUiState("disconnected", "พร้อมใช้งานบน Android App", "เลือกอุปกรณ์ Bluetooth ที่จับคู่ไว้หรือตั้ง Auto-Connect");
-      if (settings.obdAutoConnect) {
-        setTimeout(() => {
-          if (settings.obdLastType === "wifi" && settings.obdLastHost) {
-            updateObdUiState("connecting", `กำลังเชื่อมต่ออัตโนมัติ ${settings.obdLastHost}...`, "Auto-Connect Wi-Fi");
-            window.AndroidOBD.connectWifi(settings.obdLastHost, settings.obdLastPort);
-          } else if (settings.obdLastAddress) {
-            updateObdUiState("connecting", `กำลังเชื่อมต่ออัตโนมัติ ${settings.obdLastAddress}...`, "Auto-Connect Bluetooth SPP");
-            window.AndroidOBD.connectBluetooth(settings.obdLastAddress);
-          }
-        }, 1800);
-      }
-    }
-  </script>
+  <script defer src="js/state.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/views.js"></script>
+  <script defer src="js/obd.js"></script>
+  <script defer src="js/app.js"></script>
 </body>
 </html>

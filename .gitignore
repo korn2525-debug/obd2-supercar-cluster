@@ -2,8 +2,12 @@
 android-app/.gradle/
 android-app/local.properties
 android-app/**/build/
+android-app/keystore/
 *.apk
 *.aab
+*.p12
+*.jks
+*.keystore
 *.iml
 .idea/
 .DS_Store

@@ -14,6 +14,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -29,10 +30,13 @@ class Elm327Client(
         fun onTelemetry(data: JSONObject)
         fun onStatus(status: JSONObject)
         fun onDtcResult(result: JSONObject)
+        fun onCanFrames(frames: JSONArray)
     }
 
     private val sessionGen = AtomicLong(0L)
     private val pendingDtcAction = AtomicReference<String?>(null)
+    private val snifferActive = AtomicBoolean(false)
+    private val snifferFilter = AtomicReference("")
 
     @Volatile
     private var activeCloseable: Closeable? = null
@@ -69,8 +73,19 @@ class Elm327Client(
         pendingDtcAction.set("CLEAR")
     }
 
+    fun startCanSniffer(filterId: String) {
+        val clean = filterId.trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        snifferFilter.set(clean)
+        snifferActive.set(true)
+    }
+
+    fun stopCanSniffer() {
+        snifferActive.set(false)
+    }
+
     fun disconnect() {
         sessionGen.incrementAndGet()
+        snifferActive.set(false)
         pendingDtcAction.set(null)
         closeQuietly(activeCloseable)
         activeCloseable = null
@@ -81,6 +96,7 @@ class Elm327Client(
 
     private fun startNewSession(): Long {
         val next = sessionGen.incrementAndGet()
+        snifferActive.set(false)
         pendingDtcAction.set(null)
         closeQuietly(activeCloseable)
         activeCloseable = null
@@ -232,6 +248,13 @@ class Elm327Client(
         var currentHz = ""
 
         while (sessionGen.get() == gen && !Thread.currentThread().isInterrupted) {
+            if (snifferActive.get()) {
+                runCanSnifferLoop(gen, input, output, deviceLabel, protocol)
+                windowStartMs = System.currentTimeMillis()
+                framesInWindow = 0
+                continue
+            }
+
             val dtcAction = pendingDtcAction.getAndSet(null)
             if (dtcAction == "READ") {
                 val rawDtc = sendCommand(input, output, "03", 2500L)
@@ -279,6 +302,91 @@ class Elm327Client(
                 windowStartMs = now
                 emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol, hz = currentHz)
             }
+        }
+    }
+
+    private fun runCanSnifferLoop(
+        gen: Long,
+        input: InputStream,
+        output: OutputStream,
+        deviceLabel: String,
+        protocol: String
+    ) {
+        val filter = snifferFilter.get()
+        emitStatus("connected", "กำลังสแกน CAN Bus ($deviceLabel)", "โหมด ATMA Filter: ${filter.ifEmpty { "ALL" }}", protocol = protocol)
+
+        sendCommand(input, output, "ATH1", 600L)
+        sendCommand(input, output, "ATS1", 600L)
+        if (filter.length == 3 || filter.length == 8) {
+            sendCommand(input, output, "ATCRA $filter", 600L)
+        }
+
+        while (input.available() > 0) input.read()
+        output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
+        output.flush()
+
+        val lineBuf = StringBuilder()
+        val byteBuf = ByteArray(512)
+        var batch = JSONArray()
+        var lastEmitMs = System.currentTimeMillis()
+
+        while (sessionGen.get() == gen && snifferActive.get() && !Thread.currentThread().isInterrupted) {
+            val avail = input.available()
+            if (avail > 0) {
+                val n = input.read(byteBuf, 0, minOf(avail, byteBuf.size))
+                if (n < 0) throw IOException("Stream closed")
+                val chunk = String(byteBuf, 0, n, Charsets.US_ASCII)
+                for (ch in chunk) {
+                    if (ch == '\r' || ch == '\n' || ch == '>') {
+                        val line = lineBuf.toString().trim()
+                        lineBuf.setLength(0)
+                        if (line.contains("BUFFER FULL", ignoreCase = true) || line.contains("STOPPED", ignoreCase = true)) {
+                            batch.put("[!] $line — restarting ATMA")
+                            output.write("\r".toByteArray(Charsets.US_ASCII))
+                            output.flush()
+                            if (!sleepInterruptibly(gen, 60L)) break
+                            while (input.available() > 0) input.read()
+                            output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
+                            output.flush()
+                        } else if (line.isNotEmpty() && line != "ATMA" && line != "OK") {
+                            if (filter.isEmpty() || line.uppercase(Locale.US).startsWith(filter)) {
+                                batch.put(line)
+                            }
+                        }
+                    } else {
+                        lineBuf.append(ch)
+                    }
+                }
+            } else {
+                if (!sleepInterruptibly(gen, 20L)) break
+            }
+
+            val now = System.currentTimeMillis()
+            if (batch.length() >= 12 || (batch.length() > 0 && now - lastEmitMs >= 160L)) {
+                listener.onCanFrames(batch)
+                batch = JSONArray()
+                lastEmitMs = now
+            }
+        }
+
+        if (batch.length() > 0) {
+            listener.onCanFrames(batch)
+        }
+
+        // Exit monitor mode cleanly and restore compact OBD-II polling format
+        try {
+            output.write("\r".toByteArray(Charsets.US_ASCII))
+            output.flush()
+            Thread.sleep(60L)
+            sendCommand(input, output, "ATPC", 400L)
+            if (filter.length == 3 || filter.length == 8) {
+                sendCommand(input, output, "ATCRA", 400L)
+            }
+            sendCommand(input, output, "ATH0", 500L)
+            sendCommand(input, output, "ATS0", 500L)
+            sendCommand(input, output, "ATL0", 500L)
+            emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol)
+        } catch (_: Exception) {
         }
     }
 
