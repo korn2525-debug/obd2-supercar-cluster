@@ -48,6 +48,10 @@ android {
     }
 }
 
+base {
+    archivesName.set("OBD2-Supercar-Cluster-v${android.defaultConfig.versionName}")
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")

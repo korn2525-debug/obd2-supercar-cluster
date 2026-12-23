@@ -52,6 +52,7 @@ jobs:
           gradle-version: '8.5'
 
       - name: Build Signed Release APK
+        id: build_apk
         working-directory: android-app
         env:
           SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
@@ -59,18 +60,27 @@ jobs:
           SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
         run: |
           gradle assembleRelease --no-daemon
-          APK_OUT="app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK_OUT" || {
-            echo "Expected signed APK not found at $APK_OUT"
+          VERSION_NAME="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          APK_OUT="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*-unsigned.apk' | head -n1)"
+          test -n "$APK_OUT" && test -f "$APK_OUT" || {
+            echo "Expected signed release APK not found"
             ls -la app/build/outputs/apk/release/ || true
             exit 1
           }
+          VERSIONED_NAME="OBD2-Supercar-Cluster-v${VERSION_NAME}.apk"
+          VERSIONED_PATH="app/build/outputs/apk/release/${VERSIONED_NAME}"
+          if [ "$APK_OUT" != "$VERSIONED_PATH" ]; then
+            cp "$APK_OUT" "$VERSIONED_PATH"
+          fi
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=android-app/${VERSIONED_PATH}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OBD2-Supercar-Cluster-v5.0
-          path: android-app/app/build/outputs/apk/release/app-release.apk
+          name: OBD2-Supercar-Cluster-v${{ steps.build_apk.outputs.version_name }}
+          path: ${{ steps.build_apk.outputs.apk_path }}
           retention-days: 30
 
       - name: Publish GitHub Release on version tag
@@ -79,8 +89,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          APK="android-app/app/build/outputs/apk/release/app-release.apk"
-          gh release create "$TAG" "$APK#OBD2-Supercar-Cluster-${TAG}.apk" \
+          APK="${{ steps.build_apk.outputs.apk_path }}"
+          gh release create "$TAG" "$APK" \
             --title "OBD2 Supercar Cluster ${TAG}" \
             --generate-notes || \
-          gh release upload "$TAG" "$APK#OBD2-Supercar-Cluster-${TAG}.apk" --clobber
+          gh release upload "$TAG" "$APK" --clobber
