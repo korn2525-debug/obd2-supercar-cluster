@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -28,11 +29,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-class MainActivity : AppCompatActivity(), Elm327Client.Listener {
+class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.OnInitListener {
 
     private lateinit var webView: WebView
     private var bluetoothAdapter: BluetoothAdapter? = null
     private lateinit var elmClient: Elm327Client
+    private var tts: TextToSpeech? = null
+
+    @Volatile
+    private var ttsReady = false
 
     @Volatile
     private var pendingBtAddress: String? = null
@@ -46,6 +51,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener {
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         bluetoothAdapter = btManager?.adapter
         elmClient = Elm327Client(bluetoothAdapter, this)
+        tts = TextToSpeech(this, this)
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#020305"))
@@ -81,9 +87,25 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener {
     }
 
     override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
         elmClient.disconnect()
         webView.destroy()
         super.onDestroy()
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val thai = Locale("th", "TH")
+            val res = tts?.setLanguage(thai)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale.getDefault())
+            }
+            ttsReady = true
+        } else {
+            ttsReady = false
+        }
     }
 
     private fun enableImmersiveFullscreen() {
@@ -231,6 +253,27 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener {
             runOnUiThread {
                 try {
                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun speak(text: String) {
+            if (!ttsReady || text.isBlank()) return
+            runOnUiThread {
+                try {
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "obd_tts")
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopSpeak() {
+            runOnUiThread {
+                try {
+                    tts?.stop()
                 } catch (_: Exception) {
                 }
             }

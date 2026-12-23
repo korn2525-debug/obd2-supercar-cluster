@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v3.3 - Android ELM327, Fuel &amp; HUD (1024x600)</title>
+  <title>Supercar OBD2 Cluster v3.4 - EV Summary, TTS &amp; Turn Signals (1024x600)</title>
   <style>
     :root {
       --accent: #e2b857;
@@ -108,6 +108,16 @@
     .btn-active-sound { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; }
     .btn-active-obd { background: #065f46; color: #a7f3d0; border: 1px solid #34d399; }
     .btn-warn-obd { background: #78350f; color: #fde047; border: 1px solid #f59e0b; }
+    .btn-turn-on { background: #064e3b; color: #4ade80; border: 1px solid #22c55e; }
+    .btn-hazard-on { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+    .turn-test-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding-left: 10px;
+      border-left: 1px solid #1e293b;
+    }
+    .btn-turn { padding: 4px 8px; font-size: 11px; }
 
     .cluster-stage {
       display: flex;
@@ -180,6 +190,39 @@
     .tt-icon.blue-on { color: #38bdf8; text-shadow: 0 0 12px #38bdf8; }
     .tt-icon.red-on { color: #ff2d20; text-shadow: 0 0 12px #ff2d20; animation: criticalPulse 0.75s ease-in-out infinite alternate; }
     .tt-icon.amber-on { color: #f59e0b; text-shadow: 0 0 12px #f59e0b; }
+
+    .turn-pod {
+      position: absolute;
+      top: 42px;
+      width: 50px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(5, 9, 16, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 14;
+      cursor: pointer;
+      transition: all 0.08s ease;
+    }
+    .turn-pod.left { left: 322px; }
+    .turn-pod.right { right: 322px; }
+    .turn-pod svg {
+      width: 24px;
+      height: 18px;
+      fill: rgba(255, 255, 255, 0.14);
+      transition: fill 0.08s ease, filter 0.08s ease;
+    }
+    .turn-pod.on {
+      background: rgba(6, 78, 59, 0.55);
+      border-color: #22c55e;
+      box-shadow: 0 0 18px rgba(34, 197, 94, 0.6), inset 0 0 10px rgba(34, 197, 94, 0.25);
+    }
+    .turn-pod.on svg {
+      fill: #4ade80;
+      filter: drop-shadow(0 0 10px #22c55e);
+    }
 
     .bolt {
       position: absolute;
@@ -435,17 +478,17 @@
 
     .clean-hud {
       position: absolute;
-      top: 10px;
-      right: 44px;
+      top: 6px;
+      right: 42px;
       z-index: 36;
       display: none;
       align-items: center;
-      gap: 6px;
-      background: rgba(11, 15, 23, 0.78);
+      gap: 4px;
+      background: rgba(11, 15, 23, 0.82);
       backdrop-filter: blur(6px);
       border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 999px;
-      padding: 4px 8px;
+      padding: 3px 6px;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.25s ease;
@@ -454,11 +497,11 @@
     body.clean-mode .clean-hud.visible { opacity: 1; pointer-events: auto; }
     .clean-hud-btn {
       border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(30, 41, 59, 0.75);
+      background: rgba(30, 41, 59, 0.78);
       color: #e2e8f0;
       border-radius: 999px;
-      padding: 3px 9px;
-      font-size: 10.5px;
+      padding: 2.5px 7px;
+      font-size: 10px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
@@ -574,19 +617,114 @@
       min-height: 36px;
       white-space: pre-wrap;
     }
+
+    .summary-card {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.96);
+      width: 560px;
+      max-width: 92%;
+      background: rgba(8, 12, 22, 0.94);
+      backdrop-filter: blur(10px);
+      border: 1.5px solid var(--accent);
+      border-radius: 16px;
+      padding: 15px 18px;
+      box-shadow: 0 26px 70px rgba(0, 0, 0, 0.96), 0 0 28px var(--accent-glow);
+      z-index: 32;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .summary-card.show {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .summary-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .summary-title { font-size: 14px; font-weight: 900; color: var(--accent-soft); letter-spacing: 0.6px; }
+    .summary-badge {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .summary-cell {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #263143;
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .summary-lbl { font-size: 10px; font-weight: 700; color: #94a3b8; }
+    .summary-val { font-family: "Courier New", monospace; font-size: 16px; font-weight: 900; color: #f8fafc; }
+    .summary-val.accent { color: var(--accent-soft); }
+    .summary-val.green { color: #4ade80; }
+    .summary-alert {
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+    .summary-alert.ok {
+      background: rgba(6, 78, 59, 0.45);
+      border: 1px solid #10b981;
+      color: #a7f3d0;
+    }
+    .summary-alert.warn {
+      background: rgba(127, 29, 29, 0.48);
+      border: 1px solid #f59e0b;
+      color: #fde68a;
+    }
+    .summary-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .summary-hint { font-size: 10.5px; color: #64748b; }
+    .summary-actions { display: flex; gap: 6px; }
   </style>
 </head>
 <body>
 
   <div class="toolbar">
     <div class="toolbar-left">
-      <div class="title-tag">SUPERCAR CLUSTER • V3.3</div>
+      <div class="title-tag">SUPERCAR CLUSTER • V3.4</div>
       <div class="preset-swatches">
         <span class="swatch-lbl">AMBIENT:</span>
         <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
         <button type="button" class="swatch" data-preset="ice" title="Ice Blue" aria-label="สีฟ้า Ice Blue" style="background:#38bdf8;"></button>
         <button type="button" class="swatch" data-preset="emerald" title="Emerald" aria-label="สีเขียว Emerald" style="background:#34d399;"></button>
         <button type="button" class="swatch" data-preset="red" title="Crimson Red" aria-label="สีแดง Crimson" style="background:#ef4444;"></button>
+      </div>
+      <div class="turn-test-group">
+        <span class="swatch-lbl">ไฟเลี้ยว:</span>
+        <button type="button" class="btn btn-dark btn-turn" id="btnTurnLeft" title="ไฟเลี้ยวซ้าย">◀</button>
+        <button type="button" class="btn btn-dark btn-turn" id="btnHazard" title="ไฟฉุกเฉิน">⚠ ฉุกเฉิน</button>
+        <button type="button" class="btn btn-dark btn-turn" id="btnTurnRight" title="ไฟเลี้ยวขวา">▶</button>
+        <button type="button" class="btn btn-dark btn-turn" id="btnParkSummary" title="ดูการ์ดสรุปจอดรถและทดสอบเสียง">🅿 สรุปจอด</button>
       </div>
     </div>
     <div class="btn-group">
@@ -616,11 +754,37 @@
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
 
+      <div class="summary-card" id="tripSummaryCard">
+        <div class="summary-head">
+          <div class="summary-title-wrap">
+            <span class="summary-title" id="summaryTitle">🅿 จอดรถเรียบร้อย • สรุปทริป</span>
+            <span class="summary-badge" id="summaryVoiceBadge">🗣 เตือนสำคัญ</span>
+          </div>
+          <button type="button" class="btn btn-dark" id="btnCloseSummary">✕</button>
+        </div>
+        <div class="summary-grid">
+          <div class="summary-cell"><span class="summary-lbl">ระยะทางทริป</span><span class="summary-val accent" id="sumDist">0.00 km</span></div>
+          <div class="summary-cell"><span class="summary-lbl">เวลาเดินทาง</span><span class="summary-val" id="sumTime">00:00</span></div>
+          <div class="summary-cell"><span class="summary-lbl">สิ้นเปลืองเฉลี่ย</span><span class="summary-val green" id="sumFuel">--.- km/L</span></div>
+          <div class="summary-cell"><span class="summary-lbl">เฉลี่ย / สูงสุด</span><span class="summary-val" id="sumSpeed">0 / 0 km/h</span></div>
+          <div class="summary-cell"><span class="summary-lbl">เช็กระยะคงเหลือ</span><span class="summary-val green" id="sumSvc">10000 km</span></div>
+          <div class="summary-cell"><span class="summary-lbl">แบตเตอรี่ / น้ำหล่อเย็น</span><span class="summary-val" id="sumHealth">13.8V / 86°C</span></div>
+        </div>
+        <div class="summary-alert ok" id="sumAlertBox">✓ สภาพรถปกติ พร้อมดับเครื่องยนต์อย่างปลอดภัย</div>
+        <div class="summary-foot">
+          <span class="summary-hint">ปิดอัตโนมัติใน 9 วินาที หรือทันทีเมื่อรถออกตัว</span>
+          <div class="summary-actions">
+            <button type="button" class="btn btn-dark" id="btnReplaySummary">🔊 ฟังเสียง</button>
+            <button type="button" class="btn btn-dark" id="btnSummaryResetTrip">↺ ล้างทริป</button>
+          </div>
+        </div>
+      </div>
+
       <div class="clean-hud" id="cleanHud">
         <button type="button" class="clean-hud-btn" id="hudObd">🔌 OBD2</button>
-        <button type="button" class="clean-hud-btn" id="hudNight" title="สลับโหมดกลางคืน">🌙 กลางคืน</button>
-        <button type="button" class="clean-hud-btn" id="hudSettings">⚙ ตั้งค่า</button>
-        <button type="button" class="clean-hud-btn" id="hudExit">✕ ออกเต็มจอ</button>
+        <button type="button" class="clean-hud-btn" id="hudNight" title="สลับโหมดกลางคืน">🌙</button>
+        <button type="button" class="clean-hud-btn" id="hudSettings" title="ตั้งค่า">⚙</button>
+        <button type="button" class="clean-hud-btn" id="hudExit">✕ ออก</button>
       </div>
 
       <div class="cockpit-body" id="cockpitBody">
@@ -656,6 +820,13 @@
           <span class="tt-icon" id="ttSpeed">⚠ SPD LIMIT</span>
           <span class="tt-icon" id="ttVolt">🔋 LOW BATT</span>
           <span class="tt-icon" id="ttService">🔧 SERVICE</span>
+        </div>
+
+        <div class="turn-pod left" id="turnLeftPod" title="ไฟเลี้ยวซ้าย (คลิกทดสอบ)">
+          <svg viewBox="0 0 28 20"><polygon points="1,10 12,1 12,6 27,6 27,14 12,14 12,19"/></svg>
+        </div>
+        <div class="turn-pod right" id="turnRightPod" title="ไฟเลี้ยวขวา (คลิกทดสอบ)">
+          <svg viewBox="0 0 28 20"><polygon points="27,10 16,1 16,6 1,6 1,14 16,14 16,19"/></svg>
         </div>
 
         <div class="bolt b-tl"></div><div class="bolt b-tr"></div>
@@ -784,6 +955,8 @@
         <div class="form-field"><label for="setOdoKm">เลขไมล์รวม ODO (km)</label><input type="number" id="setOdoKm" min="0" max="999999" step="0.1"/></div>
         <div class="form-field"><label for="setEngineCc">ขนาดเครื่องยนต์ (cc)</label><input type="number" id="setEngineCc" min="600" max="6000" step="50"/></div>
         <div class="form-field"><label for="setFuelUnit">หน่วยอัตราสิ้นเปลือง</label><select id="setFuelUnit"><option value="kml">km/L (กม./ลิตร)</option><option value="l100">L/100km (ลิตร/100 กม.)</option></select></div>
+        <div class="form-field"><label for="setVoiceMode">เสียงตอนจอด / ดับเครื่อง</label><select id="setVoiceMode"><option value="chime">ปิดเสียงพูด (เฉพาะ Chime)</option><option value="alerts">พูดเฉพาะคำเตือนสำคัญ</option><option value="full">พูดสรุปทริปเต็มรูปแบบ</option></select></div>
+        <div class="form-field"><label for="setParkDelaySec">ตรวจจับจอดรถอัตโนมัติ</label><select id="setParkDelaySec"><option value="0">ปิด (กดปุ่ม/ดับเครื่อง)</option><option value="3">จอดนิ่ง 3 วินาที</option><option value="5">จอดนิ่ง 5 วินาที</option><option value="10">จอดนิ่ง 10 วินาที</option></select></div>
         <label class="form-check">
           <input type="checkbox" id="setPersistPeak" />
           <span>บันทึกค่า Peak Hold ข้ามเซสชัน (เมื่อไม่ได้จำลอง)</span>
@@ -797,6 +970,7 @@
         <div class="modal-actions-left">
           <button type="button" class="btn btn-dark" id="btnResetService">รีเซ็ตระยะเช็กเป็น 0</button>
           <button type="button" class="btn btn-dark" id="btnResetOdo">รีเซ็ต ODO</button>
+          <button type="button" class="btn btn-dark" id="btnTestVoice">🔊 ทดสอบเสียง</button>
         </div>
         <button type="button" class="btn btn-accent" id="btnSaveSettings">บันทึก</button>
       </div>
@@ -875,6 +1049,8 @@
       voltAlert: 11.8,
       engineCc: 1193,
       fuelUnit: "kml",
+      voiceMode: "alerts",
+      parkDelaySec: 5,
       bootTitle: "MITSUBISHI ATTRAGE",
       serviceIntervalKm: 10000,
       obdAutoConnect: true,
@@ -942,6 +1118,8 @@
         voltAlert: clamp(p.voltAlert, 10.5, 13.5, DEFAULT_SETTINGS.voltAlert),
         engineCc: clamp(p.engineCc, 600, 6000, DEFAULT_SETTINGS.engineCc),
         fuelUnit: p.fuelUnit === "l100" ? "l100" : "kml",
+        voiceMode: (p.voiceMode === "chime" || p.voiceMode === "full") ? p.voiceMode : DEFAULT_SETTINGS.voiceMode,
+        parkDelaySec: clamp(p.parkDelaySec, 0, 30, DEFAULT_SETTINGS.parkDelaySec),
         bootTitle: typeof p.bootTitle === "string" && p.bootTitle.trim() ? p.bootTitle.trim().slice(0, 28) : DEFAULT_SETTINGS.bootTitle,
         serviceIntervalKm: clamp(p.serviceIntervalKm, 1000, 50000, DEFAULT_SETTINGS.serviceIntervalKm),
         obdAutoConnect: typeof p.obdAutoConnect === "boolean" ? p.obdAutoConnect : DEFAULT_SETTINGS.obdAutoConnect,
@@ -1008,6 +1186,25 @@
       btnClean: document.getElementById("btnClean"),
       btnObd: document.getElementById("btnObd"),
       btnSettings: document.getElementById("btnSettings"),
+      btnTurnLeft: document.getElementById("btnTurnLeft"),
+      btnHazard: document.getElementById("btnHazard"),
+      btnTurnRight: document.getElementById("btnTurnRight"),
+      btnParkSummary: document.getElementById("btnParkSummary"),
+      turnLeftPod: document.getElementById("turnLeftPod"),
+      turnRightPod: document.getElementById("turnRightPod"),
+      tripSummaryCard: document.getElementById("tripSummaryCard"),
+      summaryTitle: document.getElementById("summaryTitle"),
+      summaryVoiceBadge: document.getElementById("summaryVoiceBadge"),
+      btnCloseSummary: document.getElementById("btnCloseSummary"),
+      sumDist: document.getElementById("sumDist"),
+      sumTime: document.getElementById("sumTime"),
+      sumFuel: document.getElementById("sumFuel"),
+      sumSpeed: document.getElementById("sumSpeed"),
+      sumSvc: document.getElementById("sumSvc"),
+      sumHealth: document.getElementById("sumHealth"),
+      sumAlertBox: document.getElementById("sumAlertBox"),
+      btnReplaySummary: document.getElementById("btnReplaySummary"),
+      btnSummaryResetTrip: document.getElementById("btnSummaryResetTrip"),
       hudObd: document.getElementById("hudObd"),
       obdModal: document.getElementById("obdModal"),
       btnCloseObd: document.getElementById("btnCloseObd"),
@@ -1100,11 +1297,14 @@
       setOdoKm: document.getElementById("setOdoKm"),
       setEngineCc: document.getElementById("setEngineCc"),
       setFuelUnit: document.getElementById("setFuelUnit"),
+      setVoiceMode: document.getElementById("setVoiceMode"),
+      setParkDelaySec: document.getElementById("setParkDelaySec"),
       setPersistPeak: document.getElementById("setPersistPeak"),
       setDemoBeep: document.getElementById("setDemoBeep"),
       btnCloseSettings: document.getElementById("btnCloseSettings"),
       btnResetService: document.getElementById("btnResetService"),
       btnResetOdo: document.getElementById("btnResetOdo"),
+      btnTestVoice: document.getElementById("btnTestVoice"),
       btnSaveSettings: document.getElementById("btnSaveSettings"),
       sliders: {},
       sliderLabels: {}
@@ -1227,7 +1427,7 @@
       dom.clusterHousing.classList.toggle("night-mode", settings.night);
       dom.btnNight.textContent = settings.night ? "🌙 กลางคืน: เปิด" : "🌙 กลางคืน: ปิด";
       dom.btnNight.className = "btn " + (settings.night ? "btn-active-night" : "btn-dark");
-      dom.hudNight.textContent = settings.night ? "☀ กลางวัน" : "🌙 กลางคืน";
+      dom.hudNight.textContent = settings.night ? "☀" : "🌙";
       dom.btnSound.textContent = settings.sound ? "🔊 เสียง: เปิด" : "🔇 เสียง: ปิด";
       dom.btnSound.className = "btn " + (settings.sound ? "btn-active-sound" : "btn-dark");
       dom.bootTitleText.textContent = settings.bootTitle.toUpperCase();
@@ -1282,6 +1482,184 @@
       } catch {}
     }
     window.addEventListener("pointerdown", () => { unlockAudio(); }, { once: true });
+
+    async function playEvChime(kind) {
+      if (!settings.sound) return;
+      await unlockAudio();
+      if (!audioCtx || audioCtx.state !== "running") return;
+      const notes = kind === "shutdown"
+        ? [783.99, 659.25, 523.25]
+        : [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        try {
+          const t0 = audioCtx.currentTime + idx * 0.12;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, t0);
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(0.065, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+          osc.start(t0);
+          osc.stop(t0 + 0.3);
+        } catch {}
+      });
+    }
+
+    function speakClusterText(text) {
+      if (!settings.sound || !text) return;
+      if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.speak === "function") {
+        try { window.AndroidOBD.speak(text); return; } catch {}
+      }
+      if ("speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = "th-TH";
+          utter.rate = 1.0;
+          const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+          const thVoice = voices.find(v => v.lang && v.lang.toLowerCase().indexOf("th") === 0);
+          if (thVoice) utter.voice = thVoice;
+          window.speechSynthesis.speak(utter);
+        } catch {}
+      }
+    }
+
+    const driveMonitor = {
+      hasDriven: false,
+      stationarySec: 0,
+      parkShownForTrip: false,
+      shutdownShown: false,
+      prevRpmHigh: false,
+      summaryTimer: null,
+      lastSpeechText: "",
+      manualOpenedAtMs: 0
+    };
+
+    function getSummaryVoiceBadgeLabel() {
+      if (settings.voiceMode === "chime") return "🎵 เฉพาะ Chime";
+      if (settings.voiceMode === "full") return "🗣 สรุปเต็มรูปแบบ";
+      return "🔊 เตือนสำคัญ";
+    }
+
+    function closeTripSummary() {
+      clearTimeout(driveMonitor.summaryTimer);
+      dom.tripSummaryCard.classList.remove("show");
+    }
+
+    function buildSummaryReport(reason) {
+      const isA = telemetry.activeTrip === "A";
+      const tripDist = isA ? telemetry.tripA : telemetry.tripB;
+      const tripFuel = isA ? telemetry.fuelA : telemetry.fuelB;
+      const driveSec = isA ? telemetry.driveSecA : telemetry.driveSecB;
+      const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
+      const svcLeft = settings.serviceIntervalKm - telemetry.serviceUsedKm;
+      const isKml = settings.fuelUnit === "kml";
+      const fuelStr = (tripDist >= 0.05 && tripFuel > 0.0001)
+        ? (isKml ? `${Math.min(99.9, tripDist / tripFuel).toFixed(1)} km/L` : `${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} L/100`)
+        : `--.- ${isKml ? "km/L" : "L/100"}`;
+
+      const c = Math.round(curr.ect);
+      const vNum = curr.volt;
+      const v = vNum.toFixed(1);
+
+      const alerts = [];
+      const spokenAlerts = [];
+      if (turnSignals.hazard || turnSignals.left || turnSignals.right) {
+        alerts.push("⚠ ไฟฉุกเฉินหรือไฟเลี้ยวยังเปิดค้างอยู่");
+        spokenAlerts.push("ไฟฉุกเฉินหรือไฟเลี้ยวยังเปิดค้างอยู่");
+      }
+      if (c >= settings.ectAlert - 2) {
+        alerts.push(`🌡 น้ำหล่อเย็นยังร้อน (${c}°C) แนะนำเดินเบาระบายความร้อนก่อนดับเครื่อง`);
+        spokenAlerts.push(`อุณหภูมิเครื่องยนต์ยังสูง อยู่ที่ ${c} องศา แนะนำเดินเบาระบายความร้อนสักครู่ก่อนดับเครื่อง`);
+      }
+      if (vNum < settings.voltAlert) {
+        alerts.push(`🔋 แรงดันแบตเตอรี่ต่ำ (${v}V)`);
+        spokenAlerts.push(`แรงดันแบตเตอรี่ต่ำ อยู่ที่ ${v} โวลต์`);
+      }
+      if (svcLeft <= 500) {
+        if (svcLeft <= 0) {
+          alerts.push("🔧 เกินกำหนดเช็กระยะเปลี่ยนถ่ายน้ำมันเครื่องแล้ว");
+          spokenAlerts.push("เกินกำหนดเช็กระยะแล้ว");
+        } else {
+          const leftKm = Math.round(svcLeft);
+          alerts.push(`🔧 เหลือ ${leftKm} km จะถึงกำหนดเช็กระยะ`);
+          spokenAlerts.push(`เหลืออีก ${leftKm} กิโลเมตร จะถึงกำหนดเช็กระยะ`);
+        }
+      }
+      if (reason === "shutdown" || reason === "manual") {
+        if (isLiveObd) {
+          alerts.push("🔌 หากจอดหลายวัน แนะนำถอดหัวอ่าน ELM327 เพื่อกันไฟแบตเตอรี่หมด");
+        }
+      }
+
+      let speech = "";
+      if (settings.voiceMode === "alerts") {
+        if (spokenAlerts.length > 0) {
+          speech = "แจ้งเตือนก่อนดับเครื่องครับ " + spokenAlerts.join(" และ ") + " ครับ";
+        } else if (reason === "shutdown") {
+          speech = isLiveObd
+            ? "ดับเครื่องเรียบร้อย อย่าลืมปิดไฟและถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ"
+            : "ดับเครื่องเรียบร้อย เดินทางปลอดภัยนะครับ";
+        } else if (reason === "manual") {
+          speech = `สภาพรถปกติครับ ทริปนี้วิ่งไป ${tripDist.toFixed(1)} กิโลเมตร พร้อมดับเครื่องยนต์ครับ`;
+        }
+      } else if (settings.voiceMode === "full") {
+        const mins = Math.max(1, Math.round(driveSec / 60));
+        const fuelSpeech = (tripDist >= 0.05 && tripFuel > 0.0001)
+          ? (isKml ? ` อัตราสิ้นเปลืองเฉลี่ย ${Math.min(99.9, tripDist / tripFuel).toFixed(1)} กิโลเมตรต่อลิตร` : ` สิ้นเปลืองเฉลี่ย ${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} ลิตรต่อร้อยกิโลเมตร`)
+          : "";
+        const prefix = reason === "shutdown" ? "ดับเครื่องแล้วครับ" : "จอดเรียบร้อยแล้วครับ";
+        speech = `${prefix} ทริปนี้ขับไป ${tripDist.toFixed(1)} กิโลเมตร ใช้เวลา ${mins} นาที${fuelSpeech}`;
+        if (spokenAlerts.length > 0) speech += ` แจ้งเตือน ${spokenAlerts.join(" และ ")}`;
+        if (reason === "shutdown" && isLiveObd) speech += " และอย่าลืมถอดหัวอ่านโอดีบีทูหากจอดหลายวันนะครับ";
+      }
+
+      return {
+        distStr: `${tripDist.toFixed(2)} km`,
+        timeStr: formatDriveTime(driveSec),
+        fuelStr,
+        speedStr: `${Math.round(avgSpeed)} / ${peaks.maxSpeed} km/h`,
+        svcStr: `${Math.round(svcLeft)} km`,
+        healthStr: `${v}V / ${c}°C`,
+        alerts,
+        speech
+      };
+    }
+
+    function openTripSummary(reason) {
+      const rep = buildSummaryReport(reason);
+      dom.summaryTitle.textContent = reason === "shutdown"
+        ? "⏻ ดับเครื่องยนต์แล้ว • สรุปทริป"
+        : "🅿 จอดรถเรียบร้อย • สรุปทริป";
+      dom.summaryVoiceBadge.textContent = getSummaryVoiceBadgeLabel();
+      dom.sumDist.textContent = rep.distStr;
+      dom.sumTime.textContent = rep.timeStr;
+      dom.sumFuel.textContent = rep.fuelStr;
+      dom.sumSpeed.textContent = rep.speedStr;
+      dom.sumSvc.textContent = rep.svcStr;
+      dom.sumHealth.textContent = rep.healthStr;
+
+      if (rep.alerts.length > 0) {
+        dom.sumAlertBox.className = "summary-alert warn";
+        dom.sumAlertBox.textContent = rep.alerts.join("\n");
+      } else {
+        dom.sumAlertBox.className = "summary-alert ok";
+        dom.sumAlertBox.textContent = "✓ สภาพรถปกติ พร้อมดับเครื่องยนต์อย่างปลอดภัย";
+      }
+
+      driveMonitor.lastSpeechText = rep.speech;
+      if (reason === "manual") driveMonitor.manualOpenedAtMs = performance.now();
+      dom.tripSummaryCard.classList.add("show");
+      clearTimeout(driveMonitor.summaryTimer);
+      driveMonitor.summaryTimer = setTimeout(closeTripSummary, 9000);
+
+      playEvChime(reason === "shutdown" ? "shutdown" : "park");
+      if (rep.speech) speakClusterText(rep.speech);
+    }
 
     const accel0100 = {
       id: "0100",
@@ -1485,6 +1863,35 @@
         updateSpeedTimer(accel0100, s, nowMs);
         updateSpeedTimer(accel80120, s, nowMs);
 
+        // Smart parking & engine-off summary monitor
+        if (curr.speed >= 8) {
+          driveMonitor.hasDriven = true;
+          driveMonitor.stationarySec = 0;
+          driveMonitor.parkShownForTrip = false;
+          driveMonitor.shutdownShown = false;
+        } else if (curr.speed > 3) {
+          driveMonitor.stationarySec = 0;
+        } else if (driveMonitor.hasDriven && curr.speed <= 1) {
+          driveMonitor.stationarySec += dtSec;
+          if (settings.parkDelaySec > 0 && !driveMonitor.parkShownForTrip && driveMonitor.stationarySec >= settings.parkDelaySec) {
+            driveMonitor.parkShownForTrip = true;
+            openTripSummary("park");
+          }
+        }
+
+        if (r >= 450) {
+          driveMonitor.prevRpmHigh = true;
+          driveMonitor.shutdownShown = false;
+        } else if (r < 250 && driveMonitor.prevRpmHigh && curr.speed < 3 && !driveMonitor.shutdownShown && (driveMonitor.hasDriven || isLiveObd)) {
+          driveMonitor.prevRpmHigh = false;
+          driveMonitor.shutdownShown = true;
+          openTripSummary("shutdown");
+        }
+
+        if (dom.tripSummaryCard.classList.contains("show") && curr.speed >= 6 && (nowMs - driveMonitor.manualOpenedAtMs > 1800)) {
+          closeTripSummary();
+        }
+
         if (!isAuto || settings.demoBeep) {
           if (isHot && nowMs - lastHotBeep > 1200) {
             playBeep(980, 0.12, 0.11);
@@ -1591,6 +1998,26 @@
       setClass("ttSpeed", dom.ttSpeed, "tt-icon" + (bulbTest || isOverSpeed ? " amber-on" : ""));
       setClass("ttVolt", dom.ttVolt, "tt-icon" + (bulbTest || isLowVolt ? " red-on" : ""));
       setClass("ttService", dom.ttService, "tt-icon" + (bulbTest || svcLeft <= 0 ? " red-on" : (isServiceDue ? " amber-on" : "")));
+
+      const wantLeft = isSweeping || turnSignals.hazard || turnSignals.left;
+      const wantRight = isSweeping || turnSignals.hazard || turnSignals.right;
+      const anyBlink = !isSweeping && (turnSignals.hazard || turnSignals.left || turnSignals.right);
+      const blinkOn = isSweeping || (anyBlink && Math.floor(Math.max(0, nowMs - turnSignals.phaseStartMs) / 420) % 2 === 0);
+      if (anyBlink && blinkOn !== turnSignals.prevBlinkOn) {
+        turnSignals.prevBlinkOn = blinkOn;
+        playBeep(blinkOn ? 1150 : 820, 0.018, blinkOn ? 0.045 : 0.03);
+      } else if (!anyBlink) {
+        turnSignals.prevBlinkOn = false;
+      }
+      setClass("turnLeftPod", dom.turnLeftPod, "turn-pod left" + (wantLeft && blinkOn ? " on" : ""));
+      setClass("turnRightPod", dom.turnRightPod, "turn-pod right" + (wantRight && blinkOn ? " on" : ""));
+    }
+
+    function syncTurnPodsImmediate() {
+      const wantLeft = turnSignals.hazard || turnSignals.left;
+      const wantRight = turnSignals.hazard || turnSignals.right;
+      setClass("turnLeftPod", dom.turnLeftPod, "turn-pod left" + (wantLeft ? " on" : ""));
+      setClass("turnRightPod", dom.turnRightPod, "turn-pod right" + (wantRight ? " on" : ""));
     }
 
     function loop(nowMs) {
@@ -1735,6 +2162,7 @@
         setCleanMode(false);
         dom.modal.classList.remove("open");
         dom.obdModal.classList.remove("open");
+        closeTripSummary();
       }
     });
 
@@ -1749,6 +2177,8 @@
       dom.setOdoKm.value = telemetry.odoKm.toFixed(1);
       dom.setEngineCc.value = settings.engineCc;
       dom.setFuelUnit.value = settings.fuelUnit;
+      dom.setVoiceMode.value = settings.voiceMode;
+      dom.setParkDelaySec.value = String(settings.parkDelaySec);
       dom.setPersistPeak.checked = settings.persistPeak;
       dom.setDemoBeep.checked = settings.demoBeep;
       dom.modal.classList.add("open");
@@ -1764,6 +2194,9 @@
       settings.serviceIntervalKm = clamp(dom.setServiceInterval.value, 1000, 50000, DEFAULT_SETTINGS.serviceIntervalKm);
       settings.engineCc = clamp(dom.setEngineCc.value, 600, 6000, DEFAULT_SETTINGS.engineCc);
       settings.fuelUnit = dom.setFuelUnit.value === "l100" ? "l100" : "kml";
+      const vm = dom.setVoiceMode.value;
+      settings.voiceMode = (vm === "chime" || vm === "full") ? vm : "alerts";
+      settings.parkDelaySec = clamp(dom.setParkDelaySec.value, 0, 30, 5);
       settings.persistPeak = Boolean(dom.setPersistPeak.checked);
       settings.demoBeep = Boolean(dom.setDemoBeep.checked);
       telemetry.serviceUsedKm = clamp(dom.setServiceUsed.value, 0, 999999, telemetry.serviceUsedKm);
@@ -1784,6 +2217,16 @@
     dom.btnSaveSettings.onclick = saveModalSettings;
     dom.btnResetService.onclick = () => { dom.setServiceUsed.value = 0; };
     dom.btnResetOdo.onclick = () => { dom.setOdoKm.value = "0.0"; };
+    dom.btnTestVoice.onclick = async () => {
+      const prevMode = settings.voiceMode;
+      const tempMode = dom.setVoiceMode.value;
+      settings.voiceMode = (tempMode === "chime" || tempMode === "full") ? tempMode : "alerts";
+      await playEvChime("park");
+      if (settings.voiceMode !== "chime") {
+        speakClusterText("ทดสอบระบบเสียงเตือนครับ สภาพรถปกติ พร้อมเดินทางครับ");
+      }
+      settings.voiceMode = prevMode;
+    };
 
     document.querySelectorAll(".swatch").forEach(b => {
       b.onclick = () => {
@@ -2140,6 +2583,58 @@
       }
     };
 
+    const turnSignals = {
+      left: false,
+      right: false,
+      hazard: false,
+      phaseStartMs: 0,
+      prevBlinkOn: false
+    };
+
+    function syncTurnButtons() {
+      dom.btnTurnLeft.className = "btn btn-turn " + (turnSignals.left ? "btn-turn-on" : "btn-dark");
+      dom.btnTurnRight.className = "btn btn-turn " + (turnSignals.right ? "btn-turn-on" : "btn-dark");
+      dom.btnHazard.className = "btn btn-turn " + (turnSignals.hazard ? "btn-hazard-on" : "btn-dark");
+    }
+
+    function toggleTurnMode(mode) {
+      const wasActive = turnSignals[mode];
+      if (mode === "left") {
+        turnSignals.left = !wasActive;
+        if (turnSignals.left) { turnSignals.right = false; turnSignals.hazard = false; }
+      } else if (mode === "right") {
+        turnSignals.right = !wasActive;
+        if (turnSignals.right) { turnSignals.left = false; turnSignals.hazard = false; }
+      } else if (mode === "hazard") {
+        turnSignals.hazard = !wasActive;
+        if (turnSignals.hazard) { turnSignals.left = false; turnSignals.right = false; }
+      }
+      turnSignals.phaseStartMs = lastFrameMs;
+      turnSignals.prevBlinkOn = false;
+      syncTurnButtons();
+      syncTurnPodsImmediate();
+    }
+
+    dom.btnTurnLeft.onclick = () => toggleTurnMode("left");
+    dom.btnTurnRight.onclick = () => toggleTurnMode("right");
+    dom.btnHazard.onclick = () => toggleTurnMode("hazard");
+    dom.turnLeftPod.onclick = () => toggleTurnMode("left");
+    dom.turnRightPod.onclick = () => toggleTurnMode("right");
+    dom.btnParkSummary.onclick = () => openTripSummary("manual");
+    dom.btnCloseSummary.onclick = closeTripSummary;
+    dom.btnReplaySummary.onclick = () => {
+      playEvChime("park");
+      const rep = buildSummaryReport("manual");
+      if (rep.speech) speakClusterText(rep.speech);
+    };
+    dom.btnSummaryResetTrip.onclick = () => {
+      dom.btnResetTrip.click();
+      driveMonitor.hasDriven = false;
+      driveMonitor.stationarySec = 0;
+      driveMonitor.parkShownForTrip = false;
+      closeTripSummary();
+    };
+
     window.OBD2Cluster = {
       onTelemetry(data) {
         if (!data || typeof data !== "object") return;
@@ -2151,6 +2646,18 @@
         if (typeof data.volt === "number" && Number.isFinite(data.volt)) target.volt = clamp(data.volt, 10.5, 15.0, target.volt);
         if (typeof data.load === "number" && Number.isFinite(data.load)) target.load = clamp(data.load, 0, 100, target.load);
         if (typeof data.tps === "number" && Number.isFinite(data.tps)) target.tps = clamp(data.tps, 0, 100, target.tps);
+        if (typeof data.turnLeft === "boolean" || typeof data.turnRight === "boolean" || typeof data.hazard === "boolean") {
+          const prevAny = turnSignals.left || turnSignals.right || turnSignals.hazard;
+          if (typeof data.turnLeft === "boolean") turnSignals.left = data.turnLeft;
+          if (typeof data.turnRight === "boolean") turnSignals.right = data.turnRight;
+          if (typeof data.hazard === "boolean") turnSignals.hazard = data.hazard;
+          const nextAny = turnSignals.left || turnSignals.right || turnSignals.hazard;
+          if (!prevAny && nextAny) {
+            turnSignals.phaseStartMs = performance.now();
+            turnSignals.prevBlinkOn = false;
+          }
+          syncTurnButtons();
+        }
         if (!isSweeping && !isBooting) syncSlidersToTarget();
       },
       onStatus(info) {
