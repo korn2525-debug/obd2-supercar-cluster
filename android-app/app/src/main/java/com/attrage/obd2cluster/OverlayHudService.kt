@@ -1,7 +1,13 @@
 package com.attrage.obd2cluster
 
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -17,16 +23,16 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
 import java.util.Locale
 
 /**
- * True system-level draggable floating HUD card that stays visible over Google Maps / media apps.
+ * Foreground draggable floating HUD card that stays alive over Google Maps / media apps.
  */
 class OverlayHudService : Service() {
 
     private var windowManager: WindowManager? = null
     private var rootView: LinearLayout? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
 
     private lateinit var tvGear: TextView
     private lateinit var tvBrake: TextView
@@ -43,8 +49,14 @@ class OverlayHudService : Service() {
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
+        ensureForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
         createFloatingView()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureForeground()
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -57,7 +69,52 @@ class OverlayHudService : Service() {
             }
         }
         rootView = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
         super.onDestroy()
+    }
+
+    private fun ensureForeground() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "OBD2 Floating Overlay",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Keeps the floating speedometer HUD visible over navigation"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+
+        val reopenIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val pendingOpen = PendingIntent.getActivity(this, 0, reopenIntent, piFlags)
+
+        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("OBD2 Supercar Cluster")
+            .setContentText("Floating HUD กำลังแสดงบนหน้าจอ — แตะเพื่อขยายเต็มจอ")
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(pendingOpen)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
@@ -66,6 +123,7 @@ class OverlayHudService : Service() {
         resources.displayMetrics
     ).toInt()
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun createFloatingView() {
         val wm = windowManager ?: run { stopSelf(); return }
 
@@ -253,7 +311,6 @@ class OverlayHudService : Service() {
         try {
             wm.addView(container, lp)
             rootView = container
-            layoutParams = lp
         } catch (_: Exception) {
             stopSelf()
         }
@@ -301,6 +358,9 @@ class OverlayHudService : Service() {
     }
 
     companion object {
+        private const val CHANNEL_ID = "obd2_overlay_channel"
+        private const val NOTIF_ID = 5201
+
         @Volatile
         var activeInstance: OverlayHudService? = null
     }

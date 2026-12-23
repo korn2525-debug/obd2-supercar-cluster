@@ -26,6 +26,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -108,14 +109,27 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                allowFileAccess = true
+                allowFileAccess = false
+                allowContentAccess = false
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: return true
+                    if (url.startsWith("file:///android_asset/")) return false
+                    if (url.startsWith("https://", ignoreCase = true)) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {
+                        }
+                    }
+                    return true
+                }
+            }
             addJavascriptInterface(ObdJsBridge(), "AndroidOBD")
             loadUrl("file:///android_asset/index.html")
         }
@@ -616,7 +630,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                     requestOverlayPermission()
                     return@runOnUiThread
                 }
-                startService(Intent(this@MainActivity, OverlayHudService::class.java))
+                ContextCompat.startForegroundService(
+                    this@MainActivity,
+                    Intent(this@MainActivity, OverlayHudService::class.java)
+                )
                 if (minimizeToBg) {
                     moveTaskToBack(true)
                 }

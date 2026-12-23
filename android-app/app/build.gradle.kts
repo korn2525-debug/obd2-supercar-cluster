@@ -11,8 +11,22 @@ android {
         applicationId = "com.attrage.obd2cluster"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "5.1"
+        versionCode = 6
+        versionName = "5.2"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        disable += listOf("GradleDependency", "NewerVersionAvailable", "MissingTranslation")
     }
 
     signingConfigs {
@@ -55,4 +69,5 @@ base {
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
+    testImplementation("junit:junit:4.13.2")
 }

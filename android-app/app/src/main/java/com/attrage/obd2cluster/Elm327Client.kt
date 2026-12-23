@@ -45,16 +45,8 @@ class Elm327Client(
     private val pollingMode = AtomicReference("normal")
     private val pollingDirty = AtomicBoolean(false)
 
-    @Volatile private var canDecodeEnabled = false
-    @Volatile private var canTurnId = ""
-    @Volatile private var canTurnByte = 1
-    @Volatile private var canLeftMask = 0x01
-    @Volatile private var canRightMask = 0x02
-    @Volatile private var canGearId = ""
-    @Volatile private var canGearByte = 0
-    @Volatile private var canBrakeId = ""
-    @Volatile private var canBrakeByte = 2
-    @Volatile private var canBrakeMask = 0x04
+    @Volatile
+    private var canConfig = CanDecodeConfig()
 
     @Volatile
     private var activeCloseable: Closeable? = null
@@ -116,17 +108,7 @@ class Elm327Client(
 
     fun setCanMapConfig(jsonStr: String) {
         try {
-            val obj = JSONObject(jsonStr)
-            canDecodeEnabled = obj.optBoolean("enabled", false)
-            canTurnId = obj.optString("turnId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            canTurnByte = obj.optInt("turnByte", 1).coerceIn(0, 7)
-            canLeftMask = obj.optString("leftMask", "01").toIntOrNull(16) ?: 0x01
-            canRightMask = obj.optString("rightMask", "02").toIntOrNull(16) ?: 0x02
-            canGearId = obj.optString("gearId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            canGearByte = obj.optInt("gearByte", 0).coerceIn(0, 7)
-            canBrakeId = obj.optString("brakeId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            canBrakeByte = obj.optInt("brakeByte", 2).coerceIn(0, 7)
-            canBrakeMask = obj.optString("brakeMask", "04").toIntOrNull(16) ?: 0x04
+            canConfig = ElmParsers.parseCanConfig(jsonStr)
         } catch (_: Exception) {
         }
     }
@@ -142,24 +124,33 @@ class Elm327Client(
     }
 
     fun disconnect() {
-        sessionGen.incrementAndGet()
-        snifferActive.set(false)
-        pendingDtcAction.set(null)
-        closeQuietly(activeCloseable)
-        activeCloseable = null
-        workerThread?.interrupt()
-        workerThread = null
+        stopActiveWorker()
         emitStatus("disconnected", "ตัดการเชื่อมต่อแล้ว", "พร้อมเชื่อมต่อใหม่หรือสลับโหมดจำลอง")
     }
 
     private fun startNewSession(): Long {
-        val next = sessionGen.incrementAndGet()
+        stopActiveWorker()
+        return sessionGen.get()
+    }
+
+    private fun stopActiveWorker() {
+        sessionGen.incrementAndGet()
         snifferActive.set(false)
         pendingDtcAction.set(null)
+        pendingVinRequest.set(false)
+        pendingSnapshotTag.set(null)
+        val oldThread = workerThread
+        workerThread = null
         closeQuietly(activeCloseable)
         activeCloseable = null
-        workerThread?.interrupt()
-        return next
+        oldThread?.interrupt()
+        if (oldThread != null && oldThread !== Thread.currentThread()) {
+            try {
+                oldThread.join(450L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -309,6 +300,7 @@ class Elm327Client(
         emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol)
 
         var cycle = 0
+        var emptyCycles = 0
         var framesInWindow = 0
         var windowStartMs = System.currentTimeMillis()
         var currentHz = ""
@@ -319,6 +311,7 @@ class Elm327Client(
                 runCanSnifferLoop(gen, input, output, deviceLabel, protocol)
                 windowStartMs = System.currentTimeMillis()
                 framesInWindow = 0
+                emptyCycles = 0
                 continue
             }
 
@@ -343,7 +336,7 @@ class Elm327Client(
             val dtcAction = pendingDtcAction.getAndSet(null)
             if (dtcAction == "READ") {
                 val rawDtc = sendCommand(input, output, "03", 2500L)
-                val codes = parseDtcCodes(rawDtc)
+                val codes = ElmParsers.parseDtcCodes(rawDtc)
                 val res = JSONObject().apply {
                     put("ok", true)
                     put("codes", JSONArray(codes))
@@ -366,24 +359,41 @@ class Elm327Client(
             val payload = JSONObject()
             parsePidInto("010C", sendCommand(input, output, "010C", 850L), payload)
             parsePidInto("010D", sendCommand(input, output, "010D", 850L), payload)
+            val gotCore = payload.has("rpm") || payload.has("speed")
             pollOptionalPid("0111", input, output, payload, missCounts)
             pollOptionalPid("0104", input, output, payload, missCounts)
 
             if (cycle % 5 == 0) {
                 parsePidInto("0105", sendCommand(input, output, "0105", 850L), payload)
-                parseVoltInto(sendCommand(input, output, "ATRV", 850L), payload)
+                ElmParsers.parseVoltValue(sendCommand(input, output, "ATRV", 850L))?.let {
+                    payload.put("volt", it)
+                }
                 pollOptionalPid("0106", input, output, payload, missCounts)
                 pollOptionalPid("0107", input, output, payload, missCounts)
                 pollOptionalPid("010B", input, output, payload, missCounts)
             }
 
-            if (canDecodeEnabled && canTurnId.isNotEmpty() && cycle % 4 == 0) {
-                peekCanSignals(input, output, canTurnId, payload)
-            }
-            if (canDecodeEnabled && canBrakeId.isNotEmpty() && canBrakeId != canTurnId && cycle % 4 == 2) {
-                peekCanSignals(input, output, canBrakeId, payload)
+            val cfg = canConfig
+            if (cfg.enabled && cycle % 4 == 0) {
+                val targets = LinkedHashSet<String>().apply {
+                    if (cfg.turnId.isNotEmpty()) add(cfg.turnId)
+                    if (cfg.brakeId.isNotEmpty()) add(cfg.brakeId)
+                    if (cfg.gearId.isNotEmpty() && cycle % 8 == 0) add(cfg.gearId)
+                }
+                for (id in targets) {
+                    peekCanSignals(gen, input, output, id, cfg, payload)
+                }
             }
             cycle++
+
+            if (gotCore) {
+                emptyCycles = 0
+            } else {
+                emptyCycles++
+                if (emptyCycles >= 8) {
+                    throw IOException("OBD link timed out after 8 empty polling cycles")
+                }
+            }
 
             if (payload.length() > 0) {
                 listener.onTelemetry(payload)
@@ -521,48 +531,8 @@ class Elm327Client(
     }
 
     private fun parsePidInto(pid: String, raw: String, out: JSONObject) {
-        val hexOnly = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F\n]"), "")
-        val lines = hexOnly.split('\n').filter { it.isNotEmpty() }
-        val expectedHeader = "41" + pid.substring(2)
-        for (line in lines) {
-            val idx = line.indexOf(expectedHeader)
-            if (idx < 0) continue
-            val data = line.substring(idx + expectedHeader.length)
-            when (pid) {
-                "010C" -> if (data.length >= 4) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    val b = data.substring(2, 4).toIntOrNull(16)
-                    if (a != null && b != null) out.put("rpm", ((a * 256) + b) / 4.0)
-                }
-                "010D" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("speed", a)
-                }
-                "0105" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("ect", a - 40)
-                }
-                "0104" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("load", (a * 100.0) / 255.0)
-                }
-                "0111" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("tps", (a * 100.0) / 255.0)
-                }
-                "0106" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("stft", ((a - 128) * 100.0) / 128.0)
-                }
-                "0107" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("ltft", ((a - 128) * 100.0) / 128.0)
-                }
-                "010B" -> if (data.length >= 2) {
-                    val a = data.substring(0, 2).toIntOrNull(16)
-                    if (a != null) out.put("mapKpa", a)
-                }
-            }
+        for ((k, v) in ElmParsers.parsePidValues(pid, raw)) {
+            out.put(k, v)
         }
     }
 
@@ -604,26 +574,7 @@ class Elm327Client(
 
     private fun readVinString(input: InputStream, output: OutputStream): String {
         return try {
-            val raw = sendCommand(input, output, "0902", 2000L)
-            if (raw.contains("NO DATA", ignoreCase = true) || raw.contains("ERROR", ignoreCase = true)) return ""
-            val clean = raw.uppercase(Locale.US)
-                .replace(Regex("""\b\d+:"""), " ")
-                .replace(Regex("[^0-9A-F]"), "")
-            val idx = clean.indexOf("4902")
-            if (idx < 0) return ""
-            var data = clean.substring(idx + 4)
-            if (data.startsWith("01")) data = data.substring(2)
-            val sb = StringBuilder()
-            var p = 0
-            while (p + 2 <= data.length && sb.length < 17) {
-                val b = data.substring(p, p + 2).toIntOrNull(16) ?: break
-                p += 2
-                if (b in 0x30..0x39 || b in 0x41..0x5A) {
-                    sb.append(b.toChar())
-                }
-            }
-            val vin = sb.toString()
-            if (vin.length >= 11) vin else ""
+            ElmParsers.parseVinString(sendCommand(input, output, "0902", 2000L))
         } catch (_: Exception) {
             ""
         }
@@ -633,20 +584,8 @@ class Elm327Client(
         val res = JSONObject()
         return try {
             val rawDtc = sendCommand(input, output, "020200", 1200L)
-            val dtcHex = rawDtc.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            val dtcIdx = dtcHex.indexOf("420200")
-            var dtcCode = "NONE"
-            if (dtcIdx >= 0 && dtcIdx + 10 <= dtcHex.length) {
-                val word = dtcHex.substring(dtcIdx + 6, dtcIdx + 10)
-                if (word != "0000") {
-                    val b1 = word.substring(0, 2).toIntOrNull(16) ?: 0
-                    val b2 = word.substring(2, 4).toIntOrNull(16) ?: 0
-                    val prefix = when ((b1 shr 6) and 0x03) { 0 -> 'P'; 1 -> 'C'; 2 -> 'B'; else -> 'U' }
-                    val d1 = (b1 shr 4) and 0x03
-                    val d2 = (b1 and 0x0F).toString(16).uppercase(Locale.US)
-                    dtcCode = "$prefix$d1$d2${String.format(Locale.US, "%02X", b2)}"
-                }
-            }
+            val normalizedDtc = rawDtc.uppercase(Locale.US).replace("420200", "43")
+            val dtcCode = ElmParsers.parseDtcCodes(normalizedDtc).firstOrNull() ?: "NONE"
             res.put("ok", true)
             res.put("dtc", dtcCode)
             parsePidInto("0105", sendCommand(input, output, "020500", 900L).replace("420500", "4105"), res)
@@ -661,7 +600,14 @@ class Elm327Client(
         }
     }
 
-    private fun peekCanSignals(input: InputStream, output: OutputStream, targetId: String, payload: JSONObject) {
+    private fun peekCanSignals(
+        gen: Long,
+        input: InputStream,
+        output: OutputStream,
+        targetId: String,
+        cfg: CanDecodeConfig,
+        payload: JSONObject
+    ) {
         try {
             sendCommand(input, output, "ATH1", 350L)
             sendCommand(input, output, "ATS1", 350L)
@@ -676,7 +622,7 @@ class Elm327Client(
             val buf = ByteArray(256)
             val deadline = System.currentTimeMillis() + 75L
             var matchedLine: String? = null
-            while (System.currentTimeMillis() < deadline) {
+            while (sessionGen.get() == gen && System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted) {
                 val avail = input.available()
                 if (avail > 0) {
                     val n = input.read(buf, 0, minOf(avail, buf.size))
@@ -692,34 +638,24 @@ class Elm327Client(
                     }
                     if (matchedLine != null) break
                 } else {
-                    Thread.sleep(10L)
+                    if (!sleepInterruptibly(gen, 10L)) break
                 }
             }
             output.write("\r".toByteArray(Charsets.US_ASCII))
             output.flush()
-            Thread.sleep(35L)
+            sleepInterruptibly(gen, 35L)
             sendCommand(input, output, "ATPC", 300L)
             sendCommand(input, output, "ATCRA", 300L)
             sendCommand(input, output, "ATH0", 300L)
             sendCommand(input, output, "ATS0", 300L)
 
             if (matchedLine != null) {
-                val tokens = matchedLine.split(Regex("\\s+")).filter { it.isNotEmpty() }
-                if (targetId == canTurnId && tokens.size > 1 + canTurnByte) {
-                    val bVal = tokens[1 + canTurnByte].toIntOrNull(16)
-                    if (bVal != null) {
-                        val lOn = (bVal and canLeftMask) != 0
-                        val rOn = (bVal and canRightMask) != 0
-                        payload.put("turnLeft", lOn)
-                        payload.put("turnRight", rOn)
-                        payload.put("hazard", lOn && rOn)
-                    }
-                }
-                if (targetId == canBrakeId && tokens.size > 1 + canBrakeByte) {
-                    val bVal = tokens[1 + canBrakeByte].toIntOrNull(16)
-                    if (bVal != null) {
-                        payload.put("handbrake", (bVal and canBrakeMask) != 0)
-                    }
+                ElmParsers.decodeCanFrame(matchedLine, cfg)?.let { decoded ->
+                    decoded.turnLeft?.let { payload.put("turnLeft", it) }
+                    decoded.turnRight?.let { payload.put("turnRight", it) }
+                    decoded.hazard?.let { payload.put("hazard", it) }
+                    decoded.handbrake?.let { payload.put("handbrake", it) }
+                    decoded.canGearHex?.let { payload.put("canGearHex", it) }
                 }
             }
         } catch (_: Exception) {
@@ -763,12 +699,12 @@ class Elm327Client(
                         }
                     }
                 } else {
-                    Thread.sleep(15L)
+                    if (!sleepInterruptibly(gen, 15L)) break
                 }
             }
             output.write("\r".toByteArray(Charsets.US_ASCII))
             output.flush()
-            Thread.sleep(45L)
+            sleepInterruptibly(gen, 45L)
             sendCommand(input, output, "ATPC", 350L)
             sendCommand(input, output, "ATH0", 350L)
             sendCommand(input, output, "ATS0", 350L)
@@ -776,46 +712,6 @@ class Elm327Client(
         } catch (_: Exception) {
         }
         return frames
-    }
-
-    private fun parseVoltInto(raw: String, out: JSONObject) {
-        val match = Regex("""(\d{1,2}\.\d+)\s*V?""", RegexOption.IGNORE_CASE).find(raw) ?: return
-        val v = match.groupValues[1].toDoubleOrNull() ?: return
-        if (v in 6.0..18.0) out.put("volt", v)
-    }
-
-    private fun parseDtcCodes(raw: String): List<String> {
-        val codes = LinkedHashSet<String>()
-        val hexOnly = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F\n]"), "")
-        val lines = hexOnly.split('\n').filter { it.isNotEmpty() }
-        for (line in lines) {
-            val idx = line.indexOf("43")
-            if (idx < 0) continue
-            var data = line.substring(idx + 2)
-            // CAN (ISO 15765) prefixes 43 with a 1-byte DTC count (leaving 2 + 4*N hex chars)
-            if (data.length >= 6 && data.length % 4 == 2) {
-                data = data.substring(2)
-            }
-            var pos = 0
-            while (pos + 4 <= data.length) {
-                val word = data.substring(pos, pos + 4)
-                pos += 4
-                if (word == "0000") continue
-                val b1 = word.substring(0, 2).toIntOrNull(16) ?: continue
-                val b2 = word.substring(2, 4).toIntOrNull(16) ?: continue
-                val prefix = when ((b1 shr 6) and 0x03) {
-                    0 -> 'P'
-                    1 -> 'C'
-                    2 -> 'B'
-                    else -> 'U'
-                }
-                val d1 = (b1 shr 4) and 0x03
-                val d2 = (b1 and 0x0F).toString(16).uppercase(Locale.US)
-                val d34 = String.format(Locale.US, "%02X", b2)
-                codes.add("$prefix$d1$d2$d34")
-            }
-        }
-        return codes.toList()
     }
 
     private fun emitStatus(

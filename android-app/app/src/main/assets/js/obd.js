@@ -163,7 +163,7 @@
     }
 
     function openObdModal() {
-      if (hooks.canOpenModal && !hooks.canOpenModal("OBD2 / CAN")) return;
+      if (hooks.canOpenModal && !hooks.canOpenModal("เมนู OBD2 / CAN")) return;
       const android = hasAndroidObd();
       dom.obdAndroidPanel.style.display = android ? "flex" : "none";
       dom.obdBrowserPanel.style.display = android ? "none" : "flex";
@@ -567,7 +567,7 @@
       if (hasAndroidObd() && typeof window.AndroidOBD.installLatestOta === "function") {
         window.AndroidOBD.installLatestOta();
       } else if (otaLatestUrl) {
-        window.open(otaLatestUrl, "_blank");
+        window.open(otaLatestUrl, "_blank", "noopener,noreferrer");
       }
     };
 

@@ -1,8 +1,8 @@
 (function () {
   const C = window.ClusterApp;
   const {
-    settings, telemetry, peaks, tripHistory, eventLog, crankInfo,
-    clamp, damp, saveJson, getNearestService, formatDriveTime, estimateFuelLph
+    settings, telemetry, peaks,
+    clamp, damp, saveJson, getNearestService, formatDriveTime, estimateFuelLph, computeGearLabel
   } = C;
 
   const dom = {
@@ -387,8 +387,7 @@
   let lastFrameMs = performance.now(), saveAccumSec = 0;
   let lastHotBeep = -99999, lastVoltBeep = -99999, lastSpeedBeep = -99999;
   let ignitionOffHoldSec = 0;
-  const lastEventAt = {};
-  const crankMonitor = { activeDip: false, minVolt: 99, stabilizeSec: 0, simActive: false, simTimer: null };
+  const crankMonitor = { activeDip: false, minVolt: 99, stabilizeSec: 0 };
 
   const accel0100 = { id: "0100", startSpeed: 3, resetBelow: 1, targetSpeed: 100, rearmBelow: 1, state: "ready", startMs: 0, canRearm: false, beepFreq: 1200, elVal: dom.timer0100, elBadge: dom.timerBadge };
   const accel80120 = { id: "80120", startSpeed: 80, resetBelow: 75, targetSpeed: 120, rearmBelow: 75, state: "ready", startMs: 0, canRearm: false, beepFreq: 1350, elVal: dom.timer80120, elBadge: dom.ovtBadge };
@@ -509,66 +508,35 @@
     warmupNotified: false
   };
 
-  function recordEvent(kind, msg) {
-    const now = Date.now();
-    if (kind !== "vin" && kind !== "dtc" && kind !== "crank" && lastEventAt[kind] && (now - lastEventAt[kind] < 15000)) return;
-    lastEventAt[kind] = now;
-    eventLog.unshift({
-      ts: now,
-      kind,
-      msg,
+  const historyCtrl = C.history.initHistory(dom, {
+    getLiveSnapshot: () => ({
       speed: Math.round(curr.speed),
       rpm: Math.round(curr.rpm),
       ect: Math.round(curr.ect),
       volt: Number(curr.volt.toFixed(1))
-    });
-    if (eventLog.length > 40) eventLog.length = 40;
-    saveJson(C.EVENTS_KEY, eventLog);
-    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
-  }
+    }),
+    isTripRecorded: () => driveMonitor.tripRecordedThisRun,
+    markTripRecorded: () => { driveMonitor.tripRecordedThisRun = true; }
+  });
 
-  function recordTripHistoryEntry(reason, rep) {
-    if (reason === "manual" || driveMonitor.tripRecordedThisRun) return;
-    const isA = telemetry.activeTrip === "A";
-    const tripDist = isA ? telemetry.tripA : telemetry.tripB;
-    const driveSec = isA ? telemetry.driveSecA : telemetry.driveSecB;
-    if (tripDist < 0.02 && driveSec < 5) return;
-    driveMonitor.tripRecordedThisRun = true;
-    const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
-    tripHistory.unshift({
-      ts: Date.now(),
-      reason,
-      distKm: Number(tripDist.toFixed(2)),
-      driveSec: Math.round(driveSec),
-      avgKmh: Math.round(avgSpeed),
-      maxSpeed: peaks.maxSpeed,
-      maxEct: peaks.peakEct,
-      minVolt: Number(peaks.minVolt.toFixed(1)),
-      fuelStr: rep.fuelStr
-    });
-    if (tripHistory.length > 20) tripHistory.length = 20;
-    saveJson(C.HISTORY_KEY, tripHistory);
-    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
-  }
-
-  function gradeCrankVoltage(minV) {
-    const cleanMin = Number(minV.toFixed(2));
-    let status = "GOOD";
-    if (cleanMin < settings.crankingAlertV) status = "BAD";
-    else if (cleanMin < settings.crankingAlertV + 0.6) status = "WEAK";
-
-    crankInfo.lastMinVolt = cleanMin;
-    crankInfo.lastRunAt = Date.now();
-    crankInfo.status = status;
-    saveJson(C.CRANK_KEY, crankInfo);
-
-    const statusLabel = status === "GOOD" ? "แบตปกติ" : (status === "WEAK" ? "เริ่มอ่อน" : "ควรตรวจเช็กแบตเตอรี่");
-    recordEvent("crank", `ผลทดสอบสตาร์ท: ${cleanMin.toFixed(1)}V (${statusLabel})`);
-    if (status === "BAD" && settings.voiceMode !== "chime") {
-      C.audio.speakClusterText(`แจ้งเตือน แรงดันแบตเตอรี่ตอนสตาร์ทตกต่ำกว่าปกติ อยู่ที่ ${cleanMin.toFixed(1)} โวลต์ ควรตรวจเช็กแบตเตอรี่ครับ`);
+  const modalCtrl = C.modals.initModals(dom, {
+    checkSafetyGate,
+    renderHistory: () => historyCtrl.renderHistoryAndHealth(),
+    showToast: msg => showToastMessage(msg),
+    showCleanHud: () => showCleanHud(),
+    onSettingsSaved: () => {
+      autoNightSuppressedPeriod = null;
+      evaluateAutoNight();
+      applySettingsUI();
+      updateTelemetryDom();
+      obdController.syncGpsMonitor(settings.useGpsCompare);
+    },
+    onDataImported: () => {
+      applyAmbient(settings.ambient);
+      applySettingsUI();
+      updateTelemetryDom();
     }
-    if (dom.modal.classList.contains("open")) renderHistoryAndHealth();
-  }
+  });
 
   function getSummaryVoiceBadgeLabel() {
     if (settings.voiceMode === "chime") return "🎵 เฉพาะ Chime";
@@ -685,7 +653,7 @@
 
     driveMonitor.lastSpeechText = rep.speech;
     if (reason === "manual") driveMonitor.manualOpenedAtMs = performance.now();
-    recordTripHistoryEntry(reason, rep);
+    historyCtrl.recordTripHistoryEntry(reason, rep);
     dom.tripSummaryCard.classList.add("show");
     clearTimeout(driveMonitor.summaryTimer);
     driveMonitor.summaryTimer = setTimeout(closeTripSummary, 9000);
@@ -805,7 +773,7 @@
             crankMonitor.activeDip = false;
             crankMonitor.minVolt = 99;
             crankMonitor.stabilizeSec = 0;
-            gradeCrankVoltage(minRecorded);
+            historyCtrl.gradeCrankVoltage(minRecorded);
           }
         } else if (r < 250 && vNum >= 12.2) {
           crankMonitor.activeDip = false;
@@ -815,16 +783,16 @@
 
       // Event markers on live threshold crossings
       if (!isAuto) {
-        if (isHot) recordEvent("ect_crit", `ความร้อนสูงวิกฤต ${c}°C`);
-        else if (isPreHot) recordEvent("ect_pre", `ความร้อนเริ่มสูง ${c}°C`);
-        if (isLowVolt) recordEvent("low_volt", `แรงดันไฟต่ำ ${v}V`);
+        if (isHot) historyCtrl.recordEvent("ect_crit", `ความร้อนสูงวิกฤต ${c}°C`);
+        else if (isPreHot) historyCtrl.recordEvent("ect_pre", `ความร้อนเริ่มสูง ${c}°C`);
+        if (isLowVolt) historyCtrl.recordEvent("low_volt", `แรงดันไฟต่ำ ${v}V`);
       }
 
       // Morning Warm-Up Ready Notification (cold <70 -> warm >=75)
       if (c < 70 && r >= 450) driveMonitor.sawColdThisSession = true;
       if (settings.warmupReady && driveMonitor.sawColdThisSession && !driveMonitor.warmupNotified && c >= 75 && r >= 450) {
         driveMonitor.warmupNotified = true;
-        recordEvent("warmup", `เครื่องยนต์อุ่นพร้อมขับ (${c}°C)`);
+        historyCtrl.recordEvent("warmup", `เครื่องยนต์อุ่นพร้อมขับ (${c}°C)`);
         C.audio.playEvChime("warmup");
         if (settings.voiceMode !== "chime") {
           C.audio.speakClusterText("เครื่องยนต์อุ่นพร้อมใช้งานแล้วครับ");
@@ -869,7 +837,7 @@
           }
           if (!brakeSpokenThisHold) {
             brakeSpokenThisHold = true;
-            recordEvent("brake_drive", `ลืมปลดเบรกมือขณะขับ (${s} km/h)`);
+            historyCtrl.recordEvent("brake_drive", `ลืมปลดเบรกมือขณะขับ (${s} km/h)`);
             if (settings.voiceMode !== "chime") {
               C.audio.speakClusterText("แจ้งเตือน กรุณาปลดเบรกมือด้วยครับ");
             }
@@ -887,7 +855,7 @@
         const isIdleWarn = idleWatch.sec >= 600 || c >= settings.ectPreWarn;
         if (idleWatch.sec >= 600 && !idleWatch.longWarned) {
           idleWatch.longWarned = true;
-          recordEvent("idle_long", `จอดติดเครื่องเกิน 10 นาที (ใช้ ${idleWatch.fuelL.toFixed(2)}L)`);
+          historyCtrl.recordEvent("idle_long", `จอดติดเครื่องเกิน 10 นาที (ใช้ ${idleWatch.fuelL.toFixed(2)}L)`);
         }
         dom.idleWatchPill.style.display = "inline-block";
         dom.idleWatchPill.className = "idle-pill" + (isIdleWarn ? " warn" : "");
@@ -906,7 +874,7 @@
           driveMonitor.prevRpmHigh = false;
           driveMonitor.shutdownShown = true;
           ignitionOffHoldSec = 0;
-          recordEvent("shutdown", "ตรวจพบการดับเครื่องยนต์อัตโนมัติ");
+          historyCtrl.recordEvent("shutdown", "ตรวจพบการดับเครื่องยนต์อัตโนมัติ");
           openTripSummary("shutdown");
         }
       } else {
@@ -951,8 +919,7 @@
 
     setText("valSpeed", dom.valSpeed, String(s));
     dom.recessedTft.classList.toggle("speed-warn", !isSweeping && isOverSpeed);
-    const gearTextBase = s === 0 ? "GEAR P" : (settings.gearMode === "cvt" ? "GEAR D" : (s < 35 ? "GEAR 1" : s < 70 ? "GEAR 2" : s < 115 ? "GEAR 3" : s < 165 ? "GEAR 4" : "GEAR 5"));
-    const gearText = handbrakeActive ? `${gearTextBase} • 🅿` : gearTextBase;
+    const gearText = computeGearLabel(s, settings.gearMode, handbrakeActive);
     setText("valGear", dom.valGear, gearText);
 
     const ectNorm = Math.min(1, Math.max(0, (curr.ect - 40) / 80));
@@ -1143,7 +1110,7 @@
     showCleanHud();
   };
   dom.hudNight.onclick = () => { dom.btnNight.click(); showCleanHud(); };
-  dom.hudSettings.onclick = () => { openModal(); };
+  dom.hudSettings.onclick = () => { modalCtrl.openModal(); };
   dom.hudExit.onclick = () => setCleanMode(false);
 
   let lastTap = 0, ignoreDblClickUntil = 0, swipeStart = null;
@@ -1197,273 +1164,13 @@
     };
   });
 
-  // Settings Modal + Multi-Service Checklist + Export/Import
-  function renderMultiServiceEditor() {
-    dom.multiSvcList.innerHTML = "";
-    Object.keys(telemetry.services).forEach(k => {
-      const s = telemetry.services[k];
-      const row = document.createElement("div");
-      row.className = "svc-row";
-      row.innerHTML = `
-        <span>${s.label}</span>
-        <input type="number" data-svckey="${k}" data-svcfield="interval" min="1000" max="200000" step="500" value="${s.interval}" title="รอบกำหนด (km)" />
-        <input type="number" data-svckey="${k}" data-svcfield="used" min="0" max="999999" step="50" value="${Math.round(s.used)}" title="ใช้ไปแล้ว (km)" />
-        <button type="button" class="btn btn-dark" data-svcreset="${k}">รีเซ็ต</button>
-      `;
-      row.querySelector(`[data-svcreset="${k}"]`).onclick = () => {
-        row.querySelector(`[data-svcfield="used"]`).value = "0";
-      };
-      dom.multiSvcList.appendChild(row);
-    });
-  }
-
-  // History & Battery Health Renderer
-  function renderHistoryAndHealth() {
-    const stMap = {
-      GOOD: { cls: "hist-badge good", label: "แบตปกติ" },
-      WEAK: { cls: "hist-badge weak", label: "แบตเริ่มอ่อน" },
-      BAD:  { cls: "hist-badge bad",  label: "ควรเช็กแบต!" },
-      WAIT: { cls: "hist-badge",      label: "รอวัดจริง" }
-    };
-    const badgeSpec = stMap[crankInfo.status] || stMap.WAIT;
-    dom.crankBadge.className = badgeSpec.cls;
-    dom.crankBadge.textContent = badgeSpec.label;
-    dom.crankMinVal.textContent = crankInfo.lastMinVolt !== null
-      ? `ค่าต่ำสุดขณะสตาร์ทล่าสุด: ${crankInfo.lastMinVolt.toFixed(1)}V (${new Date(crankInfo.lastRunAt).toLocaleTimeString()})`
-      : "ค่าต่ำสุดขณะสตาร์ทล่าสุด: --.-V • สถานะ: รอจับจังหวะสตาร์ท";
-
-    dom.tripHistoryList.innerHTML = "";
-    if (tripHistory.length === 0) {
-      dom.tripHistoryList.innerHTML = '<div class="hist-item"><span>ยังไม่มีประวัติทริป (จะบันทึกอัตโนมัติเมื่อจอดหรือดับเครื่อง)</span></div>';
-    } else {
-      tripHistory.forEach(item => {
-        const div = document.createElement("div");
-        div.className = "hist-item";
-        const dStr = new Date(item.ts).toLocaleString("th-TH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-        div.innerHTML = `<span>${dStr} • ${item.distKm.toFixed(2)} km • ${formatDriveTime(item.driveSec)}</span><strong>${item.fuelStr} | ${item.maxEct}°C</strong>`;
-        dom.tripHistoryList.appendChild(div);
-      });
-    }
-
-    dom.eventLogList.innerHTML = "";
-    if (eventLog.length === 0) {
-      dom.eventLogList.innerHTML = '<div class="hist-item"><span>ยังไม่มีเหตุการณ์แจ้งเตือนในรอบนี้</span></div>';
-    } else {
-      eventLog.forEach(ev => {
-        const div = document.createElement("div");
-        div.className = "hist-item";
-        const tStr = new Date(ev.ts).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        div.innerHTML = `<span>[${tStr}] ${ev.msg}</span><strong>${ev.ect}°C • ${ev.volt}V</strong>`;
-        dom.eventLogList.appendChild(div);
-      });
-    }
-  }
-
-  dom.settingsTabs.querySelectorAll(".modal-tab").forEach(btn => {
-    btn.onclick = () => {
-      const key = btn.dataset.stab;
-      dom.settingsTabs.querySelectorAll(".modal-tab").forEach(b => b.classList.toggle("active", b === btn));
-      ["display", "vehicle", "voice", "history", "ota"].forEach(k => {
-        const pane = document.getElementById(`stab_${k}`);
-        if (pane) pane.classList.toggle("active", k === key);
-      });
-      if (key === "history") renderHistoryAndHealth();
-    };
-  });
-
-  function openModal() {
-    if (!checkSafetyGate("เมนูตั้งค่า")) return;
-    dom.setBootTitle.value = settings.bootTitle;
-    dom.setGearMode.value = settings.gearMode;
-    dom.setShiftRpm.value = settings.shiftRpm;
-    dom.setEctPreWarn.value = settings.ectPreWarn;
-    dom.setEctAlert.value = settings.ectAlert;
-    dom.setSpeedLimit.value = settings.speedLimit;
-    dom.setVoltAlert.value = settings.voltAlert;
-    dom.setNightDimPct.value = String(settings.nightDimPct);
-    dom.lblNightDimPct.textContent = `${settings.nightDimPct}%`;
-    dom.setAutoNight.checked = settings.autoNight;
-    dom.setUseSystemOverlay.checked = settings.useSystemOverlay;
-    dom.setEngineCc.value = settings.engineCc;
-    dom.setFuelUnit.value = settings.fuelUnit;
-    dom.setSpeedCalPct.value = settings.speedCalPct;
-    dom.setOdoKm.value = telemetry.odoKm.toFixed(1);
-    dom.setPollingMode.value = settings.pollingMode;
-    dom.setUseGpsCompare.checked = settings.useGpsCompare;
-    dom.setBootAutoLaunch.checked = settings.bootAutoLaunch;
-    dom.setVoiceMode.value = settings.voiceMode;
-    dom.setParkDelaySec.value = String(settings.parkDelaySec);
-    dom.setWarmupReady.checked = settings.warmupReady;
-    dom.setAudioDuck.checked = settings.audioDuck;
-    dom.setAutoIgnitionOff.checked = settings.autoIgnitionOff;
-    dom.setBrakeAutoPark.checked = settings.brakeAutoPark;
-    dom.setBrakeForgetAlert.checked = settings.brakeForgetAlert;
-    dom.setParkOnlyLock.checked = settings.parkOnlyLock;
-    dom.setSwipeSwitch.checked = settings.swipeSwitch;
-    dom.setSwcEnabled.checked = settings.swcEnabled;
-    dom.setPersistPeak.checked = settings.persistPeak;
-    dom.setDemoBeep.checked = settings.demoBeep;
-    dom.setCrankingAlertV.value = String(settings.crankingAlertV);
-    renderMultiServiceEditor();
-    renderHistoryAndHealth();
-    dom.modal.classList.add("open");
-  }
-
-  dom.setNightDimPct.addEventListener("input", () => {
-    const pct = clamp(dom.setNightDimPct.value, 20, 85, 55);
-    dom.lblNightDimPct.textContent = `${pct}%`;
-    document.documentElement.style.setProperty("--night-bright", (pct / 100).toFixed(2));
-  });
-
-  function saveModalSettings() {
-    const t = dom.setBootTitle.value.trim();
-    settings.bootTitle = t ? t.slice(0, 28) : C.DEFAULT_SETTINGS.bootTitle;
-    settings.gearMode = dom.setGearMode.value === "mt" ? "mt" : "cvt";
-    settings.shiftRpm = clamp(dom.setShiftRpm.value, 3000, 7800, C.DEFAULT_SETTINGS.shiftRpm);
-    settings.ectPreWarn = clamp(dom.setEctPreWarn.value, 80, 115, C.DEFAULT_SETTINGS.ectPreWarn);
-    settings.ectAlert = Math.max(settings.ectPreWarn + 2, clamp(dom.setEctAlert.value, 85, 120, C.DEFAULT_SETTINGS.ectAlert));
-    settings.speedLimit = clamp(dom.setSpeedLimit.value, 60, 280, C.DEFAULT_SETTINGS.speedLimit);
-    settings.voltAlert = clamp(dom.setVoltAlert.value, 10.5, 13.5, C.DEFAULT_SETTINGS.voltAlert);
-    settings.nightDimPct = Math.round(clamp(dom.setNightDimPct.value, 20, 85, C.DEFAULT_SETTINGS.nightDimPct));
-    settings.autoNight = Boolean(dom.setAutoNight.checked);
-    settings.useSystemOverlay = Boolean(dom.setUseSystemOverlay.checked);
-    autoNightSuppressedPeriod = null;
-
-    settings.engineCc = clamp(dom.setEngineCc.value, 600, 6000, C.DEFAULT_SETTINGS.engineCc);
-    settings.fuelUnit = dom.setFuelUnit.value === "l100" ? "l100" : "kml";
-    settings.speedCalPct = clamp(dom.setSpeedCalPct.value, -15, 15, 0);
-    const pm = dom.setPollingMode.value;
-    settings.pollingMode = (pm === "fast" || pm === "eco") ? pm : "normal";
-    settings.useGpsCompare = Boolean(dom.setUseGpsCompare.checked);
-    settings.bootAutoLaunch = Boolean(dom.setBootAutoLaunch.checked);
-    telemetry.odoKm = clamp(dom.setOdoKm.value, 0, 999999, telemetry.odoKm);
-
-    dom.multiSvcList.querySelectorAll("input[data-svckey]").forEach(inp => {
-      const k = inp.dataset.svckey, field = inp.dataset.svcfield;
-      if (telemetry.services[k]) {
-        telemetry.services[k][field] = field === "interval"
-          ? clamp(inp.value, 1000, 200000, telemetry.services[k].interval)
-          : clamp(inp.value, 0, 999999, telemetry.services[k].used);
-      }
-    });
-    settings.serviceIntervalKm = telemetry.services.engineOil.interval;
-    telemetry.serviceUsedKm = telemetry.services.engineOil.used;
-
-    const vm = dom.setVoiceMode.value;
-    settings.voiceMode = (vm === "chime" || vm === "full") ? vm : "alerts";
-    settings.parkDelaySec = clamp(dom.setParkDelaySec.value, 0, 30, 5);
-    settings.warmupReady = Boolean(dom.setWarmupReady.checked);
-    settings.audioDuck = Boolean(dom.setAudioDuck.checked);
-    settings.autoIgnitionOff = Boolean(dom.setAutoIgnitionOff.checked);
-    settings.brakeAutoPark = Boolean(dom.setBrakeAutoPark.checked);
-    settings.brakeForgetAlert = Boolean(dom.setBrakeForgetAlert.checked);
-    settings.parkOnlyLock = Boolean(dom.setParkOnlyLock.checked);
-    settings.swipeSwitch = Boolean(dom.setSwipeSwitch.checked);
-    settings.swcEnabled = Boolean(dom.setSwcEnabled.checked);
-    settings.persistPeak = Boolean(dom.setPersistPeak.checked);
-    settings.demoBeep = Boolean(dom.setDemoBeep.checked);
-    settings.crankingAlertV = clamp(dom.setCrankingAlertV.value, 8.5, 11.5, C.DEFAULT_SETTINGS.crankingAlertV);
-
-    if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
-      try {
-        if (typeof window.AndroidOBD.setPollingMode === "function") window.AndroidOBD.setPollingMode(settings.pollingMode);
-        if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(settings.bootAutoLaunch);
-      } catch {}
-    }
-
-    saveJson(C.SETTINGS_KEY, settings);
-    saveJson(C.TELEMETRY_KEY, telemetry);
-    if (settings.persistPeak) saveJson(C.PEAK_KEY, peaks);
-    evaluateAutoNight();
-    applySettingsUI();
-    updateTelemetryDom();
-    obdController.syncGpsMonitor(settings.useGpsCompare);
-    dom.modal.classList.remove("open");
-    showCleanHud();
-  }
-
-  dom.btnSplitMaps.onclick = () => {
-    if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.openSplitMaps === "function") {
-      window.AndroidOBD.openSplitMaps();
-    } else {
-      window.open("https://maps.google.com", "_blank");
-    }
-  };
-
   dom.btnSimCrank.onclick = () => {
     const sampleDrop = 10.1;
-    gradeCrankVoltage(sampleDrop);
+    historyCtrl.gradeCrankVoltage(sampleDrop);
     if (!isAuto) {
       curr.volt = sampleDrop;
       setTimeout(() => { curr.volt = 14.2; }, 700);
     }
-  };
-
-  dom.btnExportHistoryCsv.onclick = () => {
-    const header = "timestamp,reason,dist_km,drive_sec,avg_kmh,max_speed,max_ect,min_volt,fuel\n";
-    const rows = tripHistory.map(t =>
-      `${new Date(t.ts).toISOString()},${t.reason},${t.distKm},${t.driveSec},${t.avgKmh},${t.maxSpeed},${t.maxEct},${t.minVolt},"${t.fuelStr}"`
-    ).join("\n");
-    C.downloadTextFile(`obd2-trips-${Date.now()}.csv`, header + rows, "text/csv;charset=utf-8");
-  };
-  dom.btnClearHistory.onclick = () => { tripHistory.length = 0; saveJson(C.HISTORY_KEY, tripHistory); renderHistoryAndHealth(); };
-  dom.btnClearEvents.onclick = () => { eventLog.length = 0; saveJson(C.EVENTS_KEY, eventLog); renderHistoryAndHealth(); };
-
-  dom.btnSettings.onclick = openModal;
-  dom.btnCloseSettings.onclick = () => { dom.modal.classList.remove("open"); showCleanHud(); };
-  dom.modal.addEventListener("click", e => { if (e.target === dom.modal) { dom.modal.classList.remove("open"); showCleanHud(); } });
-  dom.modal.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") saveModalSettings(); });
-  dom.btnSaveSettings.onclick = saveModalSettings;
-  dom.btnResetOdo.onclick = () => { dom.setOdoKm.value = "0.0"; };
-  dom.btnTestVoice.onclick = async () => {
-    const prevMode = settings.voiceMode;
-    settings.voiceMode = dom.setVoiceMode.value;
-    await C.audio.playEvChime("park");
-    if (settings.voiceMode !== "chime") {
-      C.audio.speakClusterText("ทดสอบระบบเสียงเตือนครับ สภาพรถปกติ พร้อมเดินทางครับ");
-    }
-    settings.voiceMode = prevMode;
-  };
-
-  dom.btnExportJson.onclick = () => {
-    const payload = { version: C.APP_VERSION, exportedAt: new Date().toISOString(), settings, telemetry, peaks, tripHistory, eventLog, crankInfo };
-    C.downloadTextFile(`obd2-backup-${Date.now()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
-  };
-  dom.btnExportCsv.onclick = () => C.views.exportGraphCsv();
-  dom.btnImportJson.onclick = () => dom.importJsonFile.click();
-  dom.importJsonFile.onchange = e => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || "{}"));
-        if (parsed.settings) saveJson(C.SETTINGS_KEY, parsed.settings);
-        if (parsed.telemetry) saveJson(C.TELEMETRY_KEY, parsed.telemetry);
-        if (parsed.peaks) saveJson(C.PEAK_KEY, parsed.peaks);
-        if (Array.isArray(parsed.tripHistory)) {
-          saveJson(C.HISTORY_KEY, parsed.tripHistory.slice(0, 20));
-          tripHistory.splice(0, tripHistory.length, ...parsed.tripHistory.slice(0, 20));
-        }
-        if (Array.isArray(parsed.eventLog)) {
-          saveJson(C.EVENTS_KEY, parsed.eventLog.slice(0, 40));
-          eventLog.splice(0, eventLog.length, ...parsed.eventLog.slice(0, 40));
-        }
-        if (parsed.crankInfo) {
-          saveJson(C.CRANK_KEY, parsed.crankInfo);
-          Object.assign(crankInfo, C.loadCrankInfo());
-        }
-        Object.assign(settings, C.loadSettings());
-        Object.assign(telemetry, C.loadTelemetry(settings));
-        Object.assign(peaks, C.loadPeaks(settings.persistPeak));
-        applyAmbient(settings.ambient);
-        applySettingsUI();
-        updateTelemetryDom();
-        openModal();
-      } catch {}
-    };
-    reader.readAsText(f);
-    dom.importJsonFile.value = "";
   };
 
   function handleHardwareKey(keyName) {
@@ -1588,7 +1295,7 @@
     setLiveObd: v => { isLiveObd = Boolean(v); },
     canOpenModal: checkSafetyGate,
     onModalClosed: showCleanHud,
-    onRecordEvent: recordEvent,
+    onRecordEvent: (kind, msg) => historyCtrl.recordEvent(kind, msg),
     onHardwareKey: handleHardwareKey,
     onCanTestSignal: decoded => {
       turnSignals.left = Boolean(decoded.turnLeft);

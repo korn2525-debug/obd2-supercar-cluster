@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.1 - Handbrake Guard, CAN Wizard &amp; Stealth (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2 - Hardened, Modular &amp; Diagnostic Ready (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.1</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -71,7 +71,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.1</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -384,7 +384,7 @@
           </label>
           <label class="form-check">
             <input type="checkbox" id="setBootAutoLaunch" />
-            <span>เปิดแอปอัตโนมัติเมื่อจอ Android บูตเครื่อง (Boot Auto-Launch)</span>
+            <span>เปิดแอปอัตโนมัติเมื่อจอบูต (Android 10+ ควรเปิดสิทธิ์แสดงทับแอปด้วย)</span>
           </label>
         </div>
         <div class="obd-section-title">สมุดเช็กระยะหลายรายการ (รอบกำหนด km / ใช้ไปแล้ว km)</div>
@@ -476,7 +476,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.1 (Build 5)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2 (Build 6)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -630,6 +630,8 @@
   <script defer src="js/audio.js"></script>
   <script defer src="js/views.js"></script>
   <script defer src="js/obd.js"></script>
+  <script defer src="js/history.js"></script>
+  <script defer src="js/modals.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>

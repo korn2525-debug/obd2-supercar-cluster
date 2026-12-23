@@ -23,6 +23,16 @@ jobs:
           cp index.html cluster.css android-app/app/src/main/assets/
           cp js/*.js android-app/app/src/main/assets/js/
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run JS Syntax & Unit Tests
+        run: |
+          for f in js/*.js; do node --check "$f"; done
+          node --test tests/state.test.mjs
+
       - name: Decode Release Signing Keystore
         env:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
@@ -50,6 +60,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
+
+      - name: Run Android Unit Tests & Lint
+        working-directory: android-app
+        run: |
+          gradle testDebugUnitTest lintDebug --no-daemon
 
       - name: Build Signed Release APK
         id: build_apk

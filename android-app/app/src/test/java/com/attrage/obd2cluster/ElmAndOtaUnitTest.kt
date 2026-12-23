@@ -1,0 +1,86 @@
+package com.attrage.obd2cluster
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ElmAndOtaUnitTest {
+
+    @Test
+    fun parsesCoreAndExtendedObdPids() {
+        val rpm = ElmParsers.parsePidValues("010C", "410C1AF8")
+        assertEquals(1726.0, rpm["rpm"] as Double, 0.01)
+
+        val spd = ElmParsers.parsePidValues("010D", "410D52")
+        assertEquals(82, spd["speed"])
+
+        val ect = ElmParsers.parsePidValues("0105", "410582")
+        assertEquals(90, ect["ect"])
+
+        val stft = ElmParsers.parsePidValues("0106", "410688")
+        assertEquals(6.25, stft["stft"] as Double, 0.01)
+
+        val map = ElmParsers.parsePidValues("010B", "410B20")
+        assertEquals(32, map["mapKpa"])
+    }
+
+    @Test
+    fun parsesVoltageWithBounds() {
+        assertEquals(13.8, ElmParsers.parseVoltValue("13.8V")!!, 0.01)
+        assertNull(ElmParsers.parseVoltValue("0.5V"))
+        assertNull(ElmParsers.parseVoltValue("NO DATA"))
+    }
+
+    @Test
+    fun parsesIsoCanAndLegacyDtcCodes() {
+        val codes = ElmParsers.parseDtcCodes("43020133C0400000")
+        assertEquals(listOf("P0133", "U0040"), codes)
+    }
+
+    @Test
+    fun parsesMultiFrameVinString() {
+        val raw = "014\n0: 49 02 01 4D 4D 43\n1: 58 54 41 31 33 41 30\n2: 48 30 30 30 30 30 31"
+        assertEquals("MMCXTA13A0H000001", ElmParsers.parseVinString(raw))
+        assertEquals("", ElmParsers.parseVinString("NO DATA"))
+    }
+
+    @Test
+    fun decodesCanTurnBrakeAndGearFrames() {
+        val cfg = CanDecodeConfig(
+            enabled = true,
+            turnId = "218",
+            turnByte = 1,
+            leftMask = 0x01,
+            rightMask = 0x02,
+            gearId = "312",
+            gearByte = 0,
+            brakeId = "3A0",
+            brakeByte = 2,
+            brakeMask = 0x04
+        )
+
+        val turnRes = ElmParsers.decodeCanFrame("218 00 03 10 00 4A", cfg)!!
+        assertTrue(turnRes.turnLeft!!)
+        assertTrue(turnRes.turnRight!!)
+        assertTrue(turnRes.hazard!!)
+
+        val brakeRes = ElmParsers.decodeCanFrame("3A0 00 00 04 00 10", cfg)!!
+        assertTrue(brakeRes.handbrake!!)
+
+        val brakeOff = ElmParsers.decodeCanFrame("3A0 00 00 00 00 10", cfg)!!
+        assertFalse(brakeOff.handbrake!!)
+
+        val gearRes = ElmParsers.decodeCanFrame("312 0D 40 00 28", cfg)!!
+        assertEquals("0D", gearRes.canGearHex)
+    }
+
+    @Test
+    fun comparesSemverIncludingPrerelease() {
+        assertEquals(1, OtaVersionUtils.compareSemver("v5.2", "5.1"))
+        assertEquals(-1, OtaVersionUtils.compareSemver("v5.2-beta", "5.2"))
+        assertEquals(0, OtaVersionUtils.compareSemver("v5.2.0", "5.2"))
+        assertEquals(-1, OtaVersionUtils.compareSemver("5.1", "5.2"))
+    }
+}

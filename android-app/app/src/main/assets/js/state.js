@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.1";
-  const APP_BUILD = 5;
+  const APP_VERSION = "5.2";
+  const APP_BUILD = 6;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -425,6 +425,20 @@
     return candidates;
   }
 
+  function computeGearLabel(speed, gearMode, handbrakeActive) {
+    const s = Math.max(0, Math.round(Number(speed) || 0));
+    let base = "GEAR P";
+    if (s > 0) {
+      if (gearMode !== "mt") base = "GEAR D";
+      else if (s < 35) base = "GEAR 1";
+      else if (s < 70) base = "GEAR 2";
+      else if (s < 115) base = "GEAR 3";
+      else if (s < 165) base = "GEAR 4";
+      else base = "GEAR 5";
+    }
+    return handbrakeActive ? `${base} • 🅿` : base;
+  }
+
   function downloadTextFile(filename, content, mime) {
     try {
       const blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
@@ -446,7 +460,7 @@
   const eventLog = loadSafeArray(EVENTS_KEY).slice(0, 40);
   const crankInfo = loadCrankInfo();
 
-  window.ClusterApp = {
+  const exported = {
     APP_VERSION,
     APP_BUILD,
     OTA_REPO,
@@ -481,6 +495,7 @@
     parseElmPidResponse,
     evaluateCanFrame,
     diffCanSnapshots,
+    computeGearLabel,
     downloadTextFile,
     settings,
     telemetry,
@@ -489,4 +504,8 @@
     eventLog,
     crankInfo
   };
+
+  if (typeof window !== "undefined") window.ClusterApp = exported;
+  else globalThis.ClusterApp = exported;
+  if (typeof module !== "undefined" && module.exports) module.exports = exported;
 })();
