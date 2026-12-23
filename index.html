@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2 - Hardened, Modular &amp; Diagnostic Ready (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2.1 - AC8227L Stability &amp; BT/BLE Scan (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2.1</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -41,6 +41,7 @@
       <div class="btn-group">
         <button type="button" class="btn btn-dark" id="btnObd">🔌 OBD2: จำลอง</button>
         <button type="button" class="btn btn-dark" id="btnSettings">⚙ ตั้งค่า</button>
+        <button type="button" class="btn btn-dark" id="btnLiteMode" title="โหมดประหยัด GPU สำหรับจอรถ AC8227L">⚡ Lite</button>
         <button type="button" class="btn btn-dark" id="btnClean">⛶ เต็มจอ</button>
         <button type="button" class="btn btn-dark" id="btnNight">🌙 กลางคืน: ปิด</button>
         <button type="button" class="btn btn-active-sound" id="btnSound">🔊 เสียง: เปิด</button>
@@ -63,6 +64,7 @@
 
   <div class="cluster-stage" id="clusterStage">
     <div class="cluster-housing" id="clusterHousing">
+      <div class="night-scrim" id="nightScrim"></div>
       <div class="boot-overlay" id="bootOverlay" title="คลิกเพื่อข้าม">
         <svg viewBox="0 0 80 70" width="68" height="60">
           <polygon points="40,4 50,24 40,44 30,24" fill="var(--accent)"/>
@@ -71,7 +73,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.1</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -359,6 +361,14 @@
             <label for="setNightDimPct">ความสว่างโหมดกลางคืน: <strong id="lblNightDimPct">55%</strong></label>
             <input type="range" id="setNightDimPct" min="20" max="85" step="5" value="55"/>
           </div>
+          <div class="form-field full">
+            <label for="setLiteMode">โหมดประหยัด GPU / กันค้าง-จอขาว (AC8227L Lite Mode)</label>
+            <select id="setLiteMode">
+              <option value="auto">อัตโนมัติ (แนะนำสำหรับจอรถ Android)</option>
+              <option value="on">เปิดตลอด (ประหยัด CPU/GPU สูงสุด)</option>
+              <option value="off">ปิด (แสงเงาเต็มรูปแบบสำหรับ PC/จอสเปกสูง)</option>
+            </select>
+          </div>
           <label class="form-check">
             <input type="checkbox" id="setAutoNight" />
             <span>เปิดโหมดกลางคืนอัตโนมัติตามเวลา (18:30 – 06:00 น.)</span>
@@ -476,7 +486,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2 (Build 6)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.1 (Build 7)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -519,11 +529,15 @@
         </div>
 
         <div id="obdAndroidPanel" style="display:none; flex-direction:column; gap:8px;">
-          <div class="obd-section-title">BLUETOOTH CLASSIC (ELM327 ที่จับคู่ไว้ในจอ)</div>
+          <div class="obd-status-sub" id="obdDiagBox">ตรวจสอบข้อมูลเครื่องและ WebView...</div>
+          <div class="obd-section-title">BLUETOOTH CLASSIC &amp; BLE 4.0 (สแกนและจับคู่ในแอป)</div>
           <div class="obd-row">
-            <button type="button" class="btn btn-dark" id="btnRefreshBt">🔄 รีเฟรชรายการ</button>
-            <button type="button" class="btn btn-dark" id="btnOpenBtSys">⚙ ตั้งค่า Bluetooth จอ</button>
+            <button type="button" class="btn btn-accent" id="btnScanBt">📡 สแกน BT/BLE ในแอป</button>
+            <button type="button" class="btn btn-dark" id="btnRefreshBt">🔄 รายการจับคู่</button>
+            <button type="button" class="btn btn-dark" id="btnOpenBtSys">⚙ ตั้งค่า BT จอ</button>
+            <button type="button" class="btn btn-dark" id="btnOpenLocSys" style="display:none;">📍 เปิด Location</button>
           </div>
+          <div class="obd-status-sub" id="obdScanStatus">กด "📡 สแกน BT/BLE ในแอป" เพื่อค้นหา ELM327 โดยตรง (ไม่ต้องพึ่งหน้าตั้งค่าจอ)</div>
           <div class="obd-dev-list" id="obdPairedList"></div>
           <div class="obd-row">
             <input type="text" id="obdManualMac" placeholder="กรอก MAC เช่น 00:1D:A5:68:98:8B"/>

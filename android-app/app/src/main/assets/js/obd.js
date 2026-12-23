@@ -51,44 +51,82 @@
       if (subMsg !== undefined) dom.obdStatusSub.textContent = subMsg;
     }
 
-    function renderPairedDevices(list) {
-      dom.obdPairedList.innerHTML = "";
+    function renderPairedDevices(list, isScanning = false) {
+      C.clearElement(dom.obdPairedList);
+      if (dom.obdScanStatus) {
+        dom.obdScanStatus.textContent = isScanning
+          ? "🔍 กำลังสแกนหา Bluetooth Classic & BLE รอบรถ..."
+          : `พบรายการทั้งหมด ${Array.isArray(list) ? list.length : 0} อุปกรณ์`;
+      }
       if (!Array.isArray(list) || list.length === 0) {
         const empty = document.createElement("div");
         empty.className = "obd-status-sub";
-        empty.textContent = "ไม่พบอุปกรณ์ Bluetooth ที่จับคู่ไว้ — กด \"ตั้งค่า Bluetooth จอ\" เพื่อจับคู่ OBDII (1234 / 0000)";
+        empty.textContent = isScanning
+          ? "กำลังค้นหาอุปกรณ์ OBDII / ELM327 ใกล้เคียง (รอสักครู่)..."
+          : "ไม่พบอุปกรณ์ — กด \"📡 สแกน BT/BLE ในแอป\" หรือเปิด Location/Bluetooth ของจอ แล้วลองใหม่";
         dom.obdPairedList.appendChild(empty);
         return;
       }
-      const sorted = list.slice().sort((a, b) => (b.isObdHint ? 1 : 0) - (a.isObdHint ? 1 : 0));
+      const sorted = list.slice().sort((a, b) => ((b.isObdHint ? 2 : 0) + (b.bonded ? 1 : 0)) - ((a.isObdHint ? 2 : 0) + (a.bonded ? 1 : 0)));
       sorted.forEach(dev => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "obd-dev-btn" + (dev.isObdHint ? " hint" : "");
         const left = document.createElement("span");
-        left.textContent = (dev.isObdHint ? "⭐ " : "") + (dev.name || "Unknown Device");
+        const tag = dev.transport === "ble" ? "[BLE] " : "[BT] ";
+        const pairedTag = dev.bonded ? " • จับคู่แล้ว" : "";
+        left.textContent = (dev.isObdHint ? "⭐ " : "") + tag + (dev.name || "Unknown Device") + pairedTag;
         const right = document.createElement("span");
         right.className = "obd-dev-mac";
         right.textContent = dev.address || "";
         btn.appendChild(left);
         btn.appendChild(right);
         btn.onclick = () => {
-          C.settings.obdLastType = "bt";
+          const isBle = dev.transport === "ble";
+          C.settings.obdLastType = isBle ? "ble" : "bt";
           C.settings.obdLastAddress = dev.address || "";
           C.saveJson(C.SETTINGS_KEY, C.settings);
-          updateObdUiState("connecting", `กำลังเชื่อมต่อ ${dev.name || dev.address}...`, "กำลังจับสัญญาณ Bluetooth SPP...");
-          if (hasAndroidObd()) window.AndroidOBD.connectBluetooth(dev.address || "");
+          updateObdUiState("connecting", `กำลังเชื่อมต่อ ${dev.name || dev.address}...`, isBle ? "กำลังเชื่อม BLE GATT..." : "กำลังจับสัญญาณ Bluetooth SPP...");
+          if (hasAndroidObd()) {
+            if (isBle && typeof window.AndroidOBD.connectBle === "function") {
+              window.AndroidOBD.connectBle(dev.address || "");
+            } else {
+              window.AndroidOBD.connectBluetooth(dev.address || "");
+            }
+          }
         };
         dom.obdPairedList.appendChild(btn);
       });
     }
 
+    function refreshAndroidDiagnostics() {
+      if (!hasAndroidObd() || !dom.obdDiagBox || typeof window.AndroidOBD.getDeviceDiagnostics !== "function") return null;
+      try {
+        const d = JSON.parse(window.AndroidOBD.getDeviceDiagnostics() || "{}");
+        const parts = [
+          `เครื่อง: ${d.model || d.hardware || "Android"} (API ${d.sdkInt || "?"})`,
+          `WebView: Chrome ${d.webviewMajor || "?"}`
+        ];
+        if (!d.btEnabled) parts.push("⚠ Bluetooth ปิดอยู่");
+        if (d.locationEnabled === false) parts.push("⚠ Location ปิด (สแกน BT อาจไม่เจอ)");
+        if (d.lastWebError) parts.push(`WebErr: ${d.lastWebError}`);
+        dom.obdDiagBox.textContent = parts.join(" • ");
+        if (dom.btnOpenLocSys) {
+          dom.btnOpenLocSys.style.display = d.locationEnabled === false ? "inline-block" : "none";
+        }
+        return d;
+      } catch {
+        return null;
+      }
+    }
+
     function refreshAndroidBtList() {
       if (!hasAndroidObd()) return;
+      refreshAndroidDiagnostics();
       try {
-        renderPairedDevices(JSON.parse(window.AndroidOBD.getPairedDevices() || "[]"));
+        renderPairedDevices(JSON.parse(window.AndroidOBD.getPairedDevices() || "[]"), false);
       } catch {
-        renderPairedDevices([]);
+        renderPairedDevices([], false);
       }
     }
 
@@ -206,6 +244,25 @@
     };
 
     dom.btnRefreshBt.onclick = refreshAndroidBtList;
+    if (dom.btnScanBt) {
+      dom.btnScanBt.onclick = () => {
+        if (!hasAndroidObd()) return;
+        refreshAndroidDiagnostics();
+        if (dom.btnScanBt) dom.btnScanBt.textContent = "⏳ กำลังสแกน...";
+        if (typeof window.AndroidOBD.startBtDiscovery === "function") {
+          window.AndroidOBD.startBtDiscovery();
+        } else {
+          refreshAndroidBtList();
+        }
+      };
+    }
+    if (dom.btnOpenLocSys) {
+      dom.btnOpenLocSys.onclick = () => {
+        if (hasAndroidObd() && typeof window.AndroidOBD.openLocationSettings === "function") {
+          window.AndroidOBD.openLocationSettings();
+        }
+      };
+    }
     dom.btnOpenBtSys.onclick = () => { if (hasAndroidObd()) window.AndroidOBD.openBluetoothSettings(); };
     dom.btnConnectMac.onclick = () => {
       const mac = dom.obdManualMac.value.trim();
@@ -586,7 +643,18 @@
       onPairedDevices(devices) {
         try {
           const list = typeof devices === "string" ? JSON.parse(devices) : devices;
-          renderPairedDevices(list);
+          renderPairedDevices(list, false);
+        } catch {}
+      },
+      onDiscoveredDevices(payload) {
+        try {
+          const obj = typeof payload === "string" ? JSON.parse(payload) : payload;
+          const scanning = Boolean(obj && obj.scanning);
+          const list = obj && Array.isArray(obj.devices) ? obj.devices : [];
+          if (dom.btnScanBt) {
+            dom.btnScanBt.textContent = scanning ? "⏳ กำลังสแกน..." : "📡 สแกน BT/BLE ในแอป";
+          }
+          renderPairedDevices(list, scanning);
         } catch {}
       },
       onDtcResult(res) {
@@ -674,12 +742,16 @@
         if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(C.settings.bootAutoLaunch);
         if (typeof window.AndroidOBD.setCanMapConfig === "function") window.AndroidOBD.setCanMapConfig(JSON.stringify(C.settings.canMap));
       } catch {}
-      updateObdUiState("disconnected", "พร้อมใช้งานบน Android App", "เลือกอุปกรณ์ Bluetooth ที่จับคู่ไว้หรือตั้ง Auto-Connect");
+      updateObdUiState("disconnected", "พร้อมใช้งานบน Android App", "เลือกอุปกรณ์ หรือกด \"📡 สแกน BT/BLE ในแอป\" เพื่อค้นหา ELM327");
+      refreshAndroidDiagnostics();
       if (C.settings.obdAutoConnect) {
         setTimeout(() => {
           if (C.settings.obdLastType === "wifi" && C.settings.obdLastHost) {
             updateObdUiState("connecting", `กำลังเชื่อมต่ออัตโนมัติ ${C.settings.obdLastHost}...`, "Auto-Connect Wi-Fi");
             window.AndroidOBD.connectWifi(C.settings.obdLastHost, C.settings.obdLastPort);
+          } else if (C.settings.obdLastType === "ble" && C.settings.obdLastAddress && typeof window.AndroidOBD.connectBle === "function") {
+            updateObdUiState("connecting", `กำลังเชื่อมต่ออัตโนมัติ BLE ${C.settings.obdLastAddress}...`, "Auto-Connect BLE GATT");
+            window.AndroidOBD.connectBle(C.settings.obdLastAddress);
           } else if (C.settings.obdLastAddress) {
             updateObdUiState("connecting", `กำลังเชื่อมต่ออัตโนมัติ ${C.settings.obdLastAddress}...`, "Auto-Connect Bluetooth SPP");
             window.AndroidOBD.connectBluetooth(C.settings.obdLastAddress);
@@ -688,7 +760,7 @@
       }
     }
 
-    return { updateObdUiState, syncGpsMonitor, closeObdModal };
+    return { updateObdUiState, syncGpsMonitor, closeObdModal, refreshAndroidDiagnostics };
   }
 
   C.obd = { initObd };

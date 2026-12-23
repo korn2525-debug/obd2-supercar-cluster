@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
@@ -73,6 +74,19 @@ class Elm327Client(
         workerThread = Thread({
             runWifiSession(gen, cleanHost, cleanPort)
         }, "OBD-WiFi-Worker").apply { start() }
+    }
+
+    fun connectBle(address: String, context: Context) {
+        val cleanAddr = address.trim()
+        if (cleanAddr.isEmpty()) {
+            emitStatus("error", "ไม่ได้ระบุที่อยู่ BLE", "กรุณาเลือกอุปกรณ์ ELM327 BLE")
+            return
+        }
+        val appCtx = context.applicationContext
+        val gen = startNewSession()
+        workerThread = Thread({
+            runBleSession(gen, cleanAddr, appCtx)
+        }, "OBD-BLE-Worker").apply { start() }
     }
 
     fun requestReadDtc() {
@@ -215,6 +229,58 @@ class Elm327Client(
     }
 
     @SuppressLint("MissingPermission")
+    private fun runBleSession(gen: Long, address: String, context: Context) {
+        val adapter = bluetoothAdapter
+        if (adapter == null || !adapter.isEnabled) {
+            emitStatus("error", "Bluetooth ปิดอยู่หรือไม่พร้อมใช้งาน", "กรุณาเปิด Bluetooth ในจอรถ")
+            return
+        }
+        val device = try {
+            adapter.getRemoteDevice(address)
+        } catch (_: IllegalArgumentException) {
+            emitStatus("error", "MAC Address BLE ไม่ถูกต้อง", address)
+            return
+        }
+        val label = try {
+            device.name ?: address
+        } catch (_: SecurityException) {
+            address
+        }
+        while (sessionGen.get() == gen) {
+            var bleTransport: BleElmStreamTransport? = null
+            try {
+                emitStatus("connecting", "กำลังเชื่อมต่อ BLE $label...", "ค้นหา GATT UART Service...")
+                try {
+                    adapter.cancelDiscovery()
+                } catch (_: SecurityException) {
+                }
+                bleTransport = BleElmStreamTransport.connect(context, device)
+                activeCloseable = bleTransport
+                runElmPollingLoop(
+                    gen = gen,
+                    input = bleTransport.inputStream,
+                    output = bleTransport.outputStream,
+                    deviceLabel = "BLE $label"
+                )
+            } catch (e: SecurityException) {
+                emitStatus("error", "ไม่มีสิทธิ์ใช้งาน BLE", "กรุณาอนุญาตสิทธิ์ Bluetooth / Location")
+                return
+            } catch (e: Exception) {
+                if (sessionGen.get() != gen) return
+                emitStatus(
+                    "disconnected",
+                    "เชื่อมต่อ BLE $label ไม่สำเร็จ",
+                    "ลองเชื่อมต่อใหม่ใน 3 วินาที (${e.message ?: "BLE Error"})"
+                )
+            } finally {
+                closeQuietly(bleTransport)
+                if (activeCloseable === bleTransport) activeCloseable = null
+            }
+            if (!sleepInterruptibly(gen, 3000L)) return
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun openBluetoothSocketWithFallback(device: BluetoothDevice): BluetoothSocket {
         // 1) Standard secure RFCOMM SPP
         try {
@@ -273,6 +339,58 @@ class Elm327Client(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun runBleSession(gen: Long, address: String, context: Context) {
+        val adapter = bluetoothAdapter
+        if (adapter == null || !adapter.isEnabled) {
+            emitStatus("error", "Bluetooth ปิดอยู่หรือไม่พร้อมใช้งาน", "กรุณาเปิด Bluetooth ในจอรถ")
+            return
+        }
+        val device = try {
+            adapter.getRemoteDevice(address)
+        } catch (_: IllegalArgumentException) {
+            emitStatus("error", "MAC Address BLE ไม่ถูกต้อง", address)
+            return
+        }
+        val label = try {
+            device.name ?: address
+        } catch (_: SecurityException) {
+            address
+        }
+        while (sessionGen.get() == gen) {
+            var bleTransport: BleElmStreamTransport? = null
+            try {
+                emitStatus("connecting", "กำลังเชื่อมต่อ BLE $label...", "ค้นหา GATT UART Service...")
+                try {
+                    adapter.cancelDiscovery()
+                } catch (_: SecurityException) {
+                }
+                bleTransport = BleElmStreamTransport.connect(context, device)
+                activeCloseable = bleTransport
+                runElmPollingLoop(
+                    gen = gen,
+                    input = bleTransport.inputStream,
+                    output = bleTransport.outputStream,
+                    deviceLabel = "BLE $label"
+                )
+            } catch (e: SecurityException) {
+                emitStatus("error", "ไม่มีสิทธิ์ใช้งาน BLE", "กรุณาอนุญาตสิทธิ์ Bluetooth / Location")
+                return
+            } catch (e: Exception) {
+                if (sessionGen.get() != gen) return
+                emitStatus(
+                    "disconnected",
+                    "เชื่อมต่อ BLE $label ไม่สำเร็จ",
+                    "ลองเชื่อมต่อใหม่ใน 3 วินาที (${e.message ?: "BLE Error"})"
+                )
+            } finally {
+                closeQuietly(bleTransport)
+                if (activeCloseable === bleTransport) activeCloseable = null
+            }
+            if (!sleepInterruptibly(gen, 3000L)) return
+        }
+    }
+
     private fun runElmPollingLoop(
         gen: Long,
         input: InputStream,
@@ -303,7 +421,7 @@ class Elm327Client(
         var emptyCycles = 0
         var framesInWindow = 0
         var windowStartMs = System.currentTimeMillis()
-        var currentHz = ""
+        var currentHz: String
         val missCounts = HashMap<String, Int>()
 
         while (sessionGen.get() == gen && !Thread.currentThread().isInterrupted) {

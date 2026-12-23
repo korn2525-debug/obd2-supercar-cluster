@@ -56,6 +56,7 @@
     stlTrim: document.getElementById("stlTrim"),
     gpsSpeedTag: document.getElementById("gpsSpeedTag"),
     btnNight: document.getElementById("btnNight"),
+    btnLiteMode: document.getElementById("btnLiteMode"),
     btnSound: document.getElementById("btnSound"),
     btnDemo: document.getElementById("btnDemo"),
     btnSweep: document.getElementById("btnSweep"),
@@ -93,7 +94,11 @@
     obdAndroidPanel: document.getElementById("obdAndroidPanel"),
     obdBrowserPanel: document.getElementById("obdBrowserPanel"),
     btnRefreshBt: document.getElementById("btnRefreshBt"),
+    btnScanBt: document.getElementById("btnScanBt"),
+    btnOpenLocSys: document.getElementById("btnOpenLocSys"),
     btnOpenBtSys: document.getElementById("btnOpenBtSys"),
+    obdDiagBox: document.getElementById("obdDiagBox"),
+    obdScanStatus: document.getElementById("obdScanStatus"),
     obdPairedList: document.getElementById("obdPairedList"),
     obdManualMac: document.getElementById("obdManualMac"),
     btnConnectMac: document.getElementById("btnConnectMac"),
@@ -193,6 +198,7 @@
     setBootTitle: document.getElementById("setBootTitle"),
     setGearMode: document.getElementById("setGearMode"),
     setShiftRpm: document.getElementById("setShiftRpm"),
+    setLiteMode: document.getElementById("setLiteMode"),
     setEctPreWarn: document.getElementById("setEctPreWarn"),
     setEctAlert: document.getElementById("setEctAlert"),
     setSpeedLimit: document.getElementById("setSpeedLimit"),
@@ -255,6 +261,41 @@
   });
 
   const { heroLabels, heroMidTicks, shiftLeds } = C.views.initDialsAndTrack(dom);
+
+  const hasAndroidBridge = typeof window.AndroidOBD === "object" && window.AndroidOBD !== null;
+  let deviceDiag = null;
+  if (hasAndroidBridge && typeof window.AndroidOBD.getDeviceDiagnostics === "function") {
+    try { deviceDiag = JSON.parse(window.AndroidOBD.getDeviceDiagnostics() || "null"); } catch {}
+  }
+  let isLiteActive = false;
+
+  function applyLiteMode() {
+    isLiteActive = C.resolveLiteMode(settings.liteMode, deviceDiag, {
+      hasAndroidBridge,
+      hardwareConcurrency: navigator.hardwareConcurrency
+    });
+    document.body.classList.toggle("lite-mode", isLiteActive);
+
+    const svgEffects = [
+      { el: dom.channelLights, attr: "filter", val: "url(#amberLineGlow)" },
+      { el: dom.heroTrail, attr: "filter", val: "url(#trailGlow)" },
+      { el: dom.needleEct, attr: "filter", val: "url(#subShadow)" },
+      { el: dom.needleLoad, attr: "filter", val: "url(#subShadow)" }
+    ];
+    svgEffects.forEach(item => {
+      if (!item.el) return;
+      if (isLiteActive) item.el.removeAttribute(item.attr);
+      else item.el.setAttribute(item.attr, item.val);
+    });
+    if (isLiteActive) {
+      heroLabels.forEach(item => { item.el.style.filter = "none"; });
+    }
+    if (dom.btnLiteMode) {
+      const tag = settings.liteMode === "auto" ? (isLiteActive ? "⚡ Lite: อัตโนมัติ" : "⚡ Lite: ปิด(Auto)") : (isLiteActive ? "⚡ Lite: เปิด" : "⚡ Lite: ปิด");
+      dom.btnLiteMode.textContent = tag;
+      dom.btnLiteMode.className = "btn " + (isLiteActive ? "btn-active-obd" : "btn-dark");
+    }
+  }
 
   const prevView = {};
   function setText(key, el, val) {
@@ -355,7 +396,9 @@
   setInterval(evaluateAutoNight, 30000);
 
   function applySettingsUI() {
+    applyLiteMode();
     document.documentElement.style.setProperty("--night-bright", (settings.nightDimPct / 100).toFixed(2));
+    document.documentElement.style.setProperty("--night-scrim-op", (1 - settings.nightDimPct / 100).toFixed(2));
     dom.clusterHousing.classList.toggle("night-mode", settings.night);
     dom.btnNight.textContent = (settings.night ? "🌙 กลางคืน: เปิด" : "🌙 กลางคืน: ปิด") + (settings.autoNight ? " (อัตโนมัติ)" : "");
     dom.btnNight.className = "btn " + (settings.night ? "btn-active-night" : "btn-dark");
@@ -382,9 +425,10 @@
   const target = { rpm: 850, speed: 0, ect: 86, volt: 13.8, load: 22, tps: 15 };
   const curr = { rpm: 0, speed: 0, ect: 40, volt: 13.8, load: 0, tps: 0 };
   const fuelTrim = { stft: 0, ltft: 0, mapKpa: 32 };
-  let isAuto = true, isLiveObd = false, isSweeping = false, isBooting = true, resumeAutoAfterBoot = true, tick = 0;
+  const startDemoDefault = !hasAndroidBridge;
+  let isAuto = startDemoDefault, isLiveObd = false, isSweeping = false, isBooting = true, resumeAutoAfterBoot = startDemoDefault, tick = 0;
   let preSweepTarget = null;
-  let lastFrameMs = performance.now(), saveAccumSec = 0;
+  let lastFrameMs = performance.now(), lastRenderMs = 0, saveAccumSec = 0;
   let lastHotBeep = -99999, lastVoltBeep = -99999, lastSpeedBeep = -99999;
   let ignitionOffHoldSec = 0;
   const crankMonitor = { activeDip: false, minVolt: 99, stabilizeSec: 0 };
@@ -487,7 +531,7 @@
   function checkSafetyGate(label) {
     const spd = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
     if (settings.parkOnlyLock && spd > 15 && !handbrakeActive) {
-      showToastMessage(`🔒 ล็อก${label}ขณะขับ (${spd} km/h) — กรุณาจอดรถหรือดึงเบรกมือก่อน`);
+      showToastMessage(`🔒 ล็อก${label} ขณะขับ (${spd} km/h) — กรุณาจอดรถหรือดึงเบรกมือก่อน`);
       C.audio.playBeep(520, 0.14, 0.08);
       return false;
     }
@@ -913,7 +957,7 @@
       if (item.near !== near) {
         item.near = near;
         item.el.setAttribute("fill", near ? "#fff" : (item.isRed ? "#ef4444" : "#64748b"));
-        item.el.style.filter = near ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))" : "none";
+        item.el.style.filter = (!isLiteActive && near) ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))" : "none";
       }
     }
 
@@ -1005,6 +1049,11 @@
   }
 
   function loop(nowMs) {
+    requestAnimationFrame(loop);
+    if (isLiteActive && !isSweeping && (nowMs - lastRenderMs) < 38) {
+      return;
+    }
+    lastRenderMs = nowMs;
     const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
     if (isAuto && !isSweeping && !isBooting) {
@@ -1030,7 +1079,6 @@
     curr.load += (target.load - curr.load) * fastEase;
     curr.tps += (target.tps - curr.tps) * fastEase;
     updateVisuals(nowMs, dtSec);
-    requestAnimationFrame(loop);
   }
 
   let bootTimer = null, sweepTimer1 = null, sweepTimer2 = null;
@@ -1215,6 +1263,14 @@
     applySettingsUI();
     saveJson(C.SETTINGS_KEY, settings);
   };
+  if (dom.btnLiteMode) {
+    dom.btnLiteMode.onclick = () => {
+      settings.liteMode = isLiteActive ? "off" : "on";
+      applySettingsUI();
+      saveJson(C.SETTINGS_KEY, settings);
+      showToastMessage(isLiteActive ? "⚡ เปิดโหมดลื่นพิเศษ (ประหยัด GPU)" : "✨ ปิดโหมดลื่น (แสดงเอฟเฟกต์เต็ม)");
+    };
+  }
   dom.btnSound.onclick = async () => {
     settings.sound = !settings.sound;
     applySettingsUI();

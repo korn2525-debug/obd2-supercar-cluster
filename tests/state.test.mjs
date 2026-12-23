@@ -87,3 +87,22 @@ test("estimateFuelLph cuts fuel on deceleration fuel cut-off", () => {
   assert.equal(C.estimateFuelLph(2200, 10, 1, 60, 1193), 0);
   assert.ok(C.estimateFuelLph(2200, 35, 22, 60, 1193) > 0);
 });
+
+test("clearElement removes children without replaceChildren and resolveLiteMode detects AC8227L", () => {
+  const children = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const fakeEl = {
+    get firstChild() { return children[0] || null; },
+    removeChild(ch) {
+      const idx = children.indexOf(ch);
+      if (idx >= 0) children.splice(idx, 1);
+    }
+  };
+  C.clearElement(fakeEl);
+  assert.equal(children.length, 0);
+
+  assert.equal(C.resolveLiteMode("on", null, {}), true);
+  assert.equal(C.resolveLiteMode("off", { isAc8227lLikely: true }, {}), false);
+  assert.equal(C.resolveLiteMode("auto", { isAc8227lLikely: true, webviewMajor: 83 }, {}), true);
+  assert.equal(C.resolveLiteMode("auto", { isAc8227lLikely: false, isLowRam: false, webviewMajor: 120, sdkInt: 34 }, {}), false);
+  assert.equal(C.resolveLiteMode("auto", null, { hasAndroidBridge: true, hardwareConcurrency: 4 }), true);
+});

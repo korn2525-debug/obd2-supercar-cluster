@@ -32,7 +32,7 @@
         ? `ค่าต่ำสุดขณะสตาร์ทล่าสุด: ${C.crankInfo.lastMinVolt.toFixed(1)}V (${new Date(C.crankInfo.lastRunAt).toLocaleTimeString()})`
         : "ค่าต่ำสุดขณะสตาร์ทล่าสุด: --.-V • สถานะ: รอจับจังหวะสตาร์ท";
 
-      dom.tripHistoryList.replaceChildren();
+      C.clearElement(dom.tripHistoryList);
       if (C.tripHistory.length === 0) {
         appendHistRow(dom.tripHistoryList, "ยังไม่มีประวัติทริป (จะบันทึกอัตโนมัติเมื่อจอดหรือดับเครื่อง)");
       } else {
@@ -44,7 +44,7 @@
         });
       }
 
-      dom.eventLogList.replaceChildren();
+      C.clearElement(dom.eventLogList);
       if (C.eventLog.length === 0) {
         appendHistRow(dom.eventLogList, "ยังไม่มีเหตุการณ์แจ้งเตือนในรอบนี้");
       } else {

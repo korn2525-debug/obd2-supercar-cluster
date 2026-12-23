@@ -1,6 +1,6 @@
-# คู่มือ Build ไฟล์ `.apk` และติดตั้งลงจอ Android รถ (SOARFLY AC8227L + ELM327 v5.2)
+# คู่มือ Build ไฟล์ `.apk` และติดตั้งลงจอ Android รถ (SOARFLY AC8227L + ELM327 v5.2.1)
 
-> **เวอร์ชันล่าสุด:** `v5.2` (Build 6) • **ไฟล์ติดตั้งมาตรฐาน:** **`OBD2-Supercar-Cluster-v5.2.apk`**
+> **เวอร์ชันล่าสุด:** `v5.2.1` (Build 7) • **ไฟล์ติดตั้งมาตรฐาน:** **`OBD2-Supercar-Cluster-v5.2.1.apk`**
 
 ---
 
@@ -8,16 +8,16 @@
 
 ### วิธีที่ A: ดาวน์โหลดไฟล์พร้อมติดตั้งจาก GitHub Releases (ง่ายที่สุด)
 1. เปิดหน้า GitHub Releases ของโปรเจกต์ `korn2525-debug/obd2-supercar-cluster`
-2. ดาวน์โหลดไฟล์ **`OBD2-Supercar-Cluster-v5.2.apk`** (Release ล่าสุดที่มีป้าย `Latest`)
+2. ดาวน์โหลดไฟล์ **`OBD2-Supercar-Cluster-v5.2.1.apk`** (Release ล่าสุดที่มีป้าย `Latest`)
 
 ### วิธีที่ B: Build ผ่าน GitHub Actions (เมื่อแก้ไขโค้ดแล้วต้องการ Build ใหม่)
-1. Push โค้ดทั้งหมดขึ้น Repository (หรือสร้าง Tag เวอร์ชัน เช่น `v5.2`)
+1. Push โค้ดทั้งหมดขึ้น Repository (หรือสร้าง Tag เวอร์ชัน เช่น `v5.2.1`)
 2. เข้าแท็บ **Actions** บน GitHub → เลือก workflow ชื่อ **Build Android APK** → กด **Run workflow** (หรือรอให้รันอัตโนมัติ)
 3. Workflow จะรันขั้นตอนตรวจสอบคุณภาพให้ครบอัตโนมัติ:
    - `Run JS Syntax & Unit Tests` (`node --check js/*.js` + `node --test tests/state.test.mjs`)
    - `Run Android Unit Tests & Lint` (`gradle testDebugUnitTest lintDebug --no-daemon`)
    - `Build Signed Release APK` (`gradle assembleRelease --no-daemon`)
-4. เมื่อขึ้นเครื่องหมายถูกสีเขียว สามารถดาวน์โหลด Artifact **`OBD2-Supercar-Cluster-v5.2`** หรือดาวน์โหลดจากหน้า GitHub Releases ได้ทันที
+4. เมื่อขึ้นเครื่องหมายถูกสีเขียว สามารถดาวน์โหลด Artifact **`OBD2-Supercar-Cluster-v5.2.1`** หรือดาวน์โหลดจากหน้า GitHub Releases ได้ทันที
 
 ### วิธีที่ C: Build ในเครื่องด้วย Android Studio
 1. ติดตั้ง **Android Studio** (พร้อม Android SDK Platform 34 และ JDK 17)
@@ -28,9 +28,9 @@
 ---
 
 ## 2. วิธีติดตั้งลงจอรถ SOARFLY (1024×600, Android)
-1. ก๊อปปี้ไฟล์ **`OBD2-Supercar-Cluster-v5.2.apk`** ใส่แฟลชไดรฟ์ **USB** (หรือดาวน์โหลดตรงผ่านเบราว์เซอร์บนจอรถ)
+1. ก๊อปปี้ไฟล์ **`OBD2-Supercar-Cluster-v5.2.1.apk`** ใส่แฟลชไดรฟ์ **USB** (หรือดาวน์โหลดตรงผ่านเบราว์เซอร์บนจอรถ)
 2. เสียบแฟลชไดรฟ์เข้าสาย **USB ของจอรถ**
-3. เปิดแอป **ตัวจัดการไฟล์ (File Manager)** บนจอรถ → กดเลือกไฟล์ **`OBD2-Supercar-Cluster-v5.2.apk`**
+3. เปิดแอป **ตัวจัดการไฟล์ (File Manager)** บนจอรถ → กดเลือกไฟล์ **`OBD2-Supercar-Cluster-v5.2.1.apk`**
 4. หากระบบถามสิทธิ์ *ติดตั้งแอปที่ไม่รู้จัก (Install unknown apps)* ให้กด **อนุญาต** แล้วกด **ติดตั้ง (Install)**
 5. **สิทธิ์เพิ่มเติมสำหรับ Android 10–15** (เพื่อให้ฟีเจอร์ v5.2 ทำงานครบ):
    - **Overlay / แสดงทับแอปอื่น**: เปิดใช้งานเมื่อแอปขอสิทธิ์ เพื่อใช้ **Mini HUD ลอยแบบ Foreground Service** ร่วมกับ Google Maps / แอปนำทาง
@@ -38,16 +38,16 @@
 
 ---
 
-## 3. วิธีเชื่อมต่อ ELM327 (Bluetooth / Wi-Fi / USB) เข้ากับจอ SOARFLY
+## 3. วิธีเชื่อมต่อ ELM327 (Bluetooth Classic / BLE / Wi-Fi) เข้ากับจอ SOARFLY
 1. เสียบหัว **ELM327** เข้าพอร์ต OBD-II ของรถ แล้วบิดกุญแจ **ON** (หรือสตาร์ทเครื่อง)
-2. เปิดแอป **OBD2 Supercar Cluster v5.2** บนจอรถ → เปิดเมนู **OBD2 / CAN**
-3. **แบบ Bluetooth** (เช่น ELM327 Mini สีฟ้า):
-   - กดเปิดหน้าตั้งค่า Bluetooth ของจอ แล้วจับคู่กับ **`OBDII`** (หรือ `OBD2` / `V-LINK`) โดยใช้รหัส **`1234`** หรือ **`0000`**
-   - กลับมาที่แอป กดรีเฟรชรายการแล้วเลือกอุปกรณ์ที่จับคู่ (เปิดใช้ตัวเลือกเชื่อมต่ออัตโนมัติได้)
-4. **แบบ Wi-Fi** (ค่าเริ่มต้นมาตรฐาน `192.168.0.10:35000`):
+2. เปิดแอป **OBD2 Supercar Cluster v5.2.1** บนจอรถ → เปิดเมนู **OBD2 / CAN**
+3. **แบบสแกนในแอปโดยตรง (แนะนำสำหรับจอ AC8227L ที่หน้าตั้งค่าจอหา OBDII ไม่เจอ):**
+   - เปิดสวิตช์ **Bluetooth** และ **Location (GPS)** ของจอรถ
+   - แตะ **`📡 สแกน BT/BLE ในแอป`** เพื่อค้นหาทั้ง **Bluetooth Classic (`[BT]`)** และ **BLE 4.0 (`[BLE]`)** โดยไม่ต้องผ่านหน้า Bluetooth โรงงาน แล้วแตะเลือก **`OBDII`** เพื่อเชื่อมต่อทันที
+4. **แบบ Bluetooth จับคู่ในระบบ:**
+   - จับคู่กับ **`OBDII`** (หรือ `OBD2` / `V-LINK`) โดยใช้รหัส **`1234`** หรือ **`0000`** แล้วกด **`🔄 รายการจับคู่`**
+5. **แบบ Wi-Fi** (ค่าเริ่มต้นมาตรฐาน `192.168.0.10:35000`):
    - เชื่อมต่อ Wi-Fi ของจอเข้ากับหัวอ่าน ELM327 Wi-Fi แล้วกดเชื่อมต่อโหมด Wi-Fi ในเมนู OBD2
-5. **แบบสาย USB OTG** (ชิป CH340 / CP210x / FTDI):
-   - เสียบสายเข้าพอร์ต USB ของจอ Android แล้วกดอนุญาตสิทธิ์ USB เพื่อรับข้อมูลความหน่วงต่ำ
 
 ### กรณีพิเศษบนจอ `AC8227L` (ถ้าจับคู่บลูทูธไม่ได้)
 - เข้า **Factory Settings** ของจอ (รหัส **`000000`**) เพื่อเช็กเมนู Bluetooth/OBD ว่าเปิดอยู่หรือไม่
@@ -55,7 +55,9 @@
 
 ---
 
-## 4. ฟีเจอร์หลักในเวอร์ชัน v5.2 และระบบอัปเดต OTA
+## 4. ฟีเจอร์หลักในเวอร์ชัน v5.2.1 และระบบอัปเดต OTA
+- **AC8227L Lite Mode & Anti-WhiteScreen:** เปิดโหมดประหยัด GPU อัตโนมัติบนจอ AC8227L / WebView เก่า, โหลดไฟล์ผ่าน `WebViewAssetLoader` และมีตัวกู้คืนหน้าจออัตโนมัติ (`onRenderProcessGone`) หาก Renderer ล่ม
+- **สแกน BT/BLE ในแอป:** ค้นหาและเชื่อมต่อได้ทั้งหัวอ่าน **Bluetooth Classic (SPP)** และ **BLE 4.0** ภายในแอปโดยตรง
 - **5 โหมดหน้าปัด**: `3-DIAL`, `TRACK`, `GRAPH`, `STEALTH`, `MINI` พร้อมหน้าต่างลอยแบบ Foreground Service (`specialUse`)
 - **CAN Bus Sniffer & 2-Step Compare Wizard**: รองรับการสแกนเทียบ CAN ID แบบ 2 ขั้น เพื่อตั้งค่าไฟเลี้ยว (ซ้าย/ขวา/ฉุกเฉิน), เบรกมือ (`PARK`), และตำแหน่งเกียร์บนรถแต่ละคันได้เอง
 - **Security Guard & Multi-Service**: ระบบเตือนเบรกมือเมื่อรถเคลื่อนที่, รายการแจ้งเตือนเช็กระยะหลายรายการ (5 รายการ), ประวัติการขับขี่ย้อนหลัง 20 ทริป พร้อมส่งออกเป็นไฟล์ CSV

@@ -3,7 +3,7 @@
 
   function initModals(dom, hooks) {
     function renderMultiServiceEditor() {
-      dom.multiSvcList.replaceChildren();
+      C.clearElement(dom.multiSvcList);
       Object.keys(C.telemetry.services).forEach(k => {
         const s = C.telemetry.services[k];
         const row = document.createElement("div");
@@ -60,6 +60,7 @@
 
     function openModal() {
       if (!hooks.checkSafetyGate("เมนูตั้งค่า")) return;
+      if (dom.setLiteMode) dom.setLiteMode.value = C.settings.liteMode || "auto";
       dom.setBootTitle.value = C.settings.bootTitle;
       dom.setGearMode.value = C.settings.gearMode;
       dom.setShiftRpm.value = C.settings.shiftRpm;
@@ -102,8 +103,16 @@
       document.documentElement.style.setProperty("--night-bright", (pct / 100).toFixed(2));
     });
 
+    dom.setBootAutoLaunch.addEventListener("change", () => {
+      if (dom.setBootAutoLaunch.checked) {
+        hooks.showToast("Android 10+: แนะนำเปิดสิทธิ์ \"แสดงทับแอปอื่น\" เพื่อให้เปิดอัตโนมัติทำงานได้");
+      }
+    });
+
     function saveModalSettings() {
       const s = C.settings;
+      const lm = dom.setLiteMode ? dom.setLiteMode.value : "auto";
+      s.liteMode = (lm === "on" || lm === "off") ? lm : "auto";
       const t = dom.setBootTitle.value.trim();
       s.bootTitle = t ? t.slice(0, 28) : C.DEFAULT_SETTINGS.bootTitle;
       s.gearMode = dom.setGearMode.value === "mt" ? "mt" : "cvt";

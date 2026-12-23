@@ -191,4 +191,28 @@ object ElmParsers {
             brakeMask = cleanHex(obj.optString("brakeMask", "04")).toIntOrNull(16) ?: 0x04
         )
     }
+
+    private val OBD_NAME_HINTS = listOf(
+        "OBD", "ELM", "VGATE", "V-LINK", "VLINK", "KONNWEI", "VEEPEAK", "TONWON", "CARISTA", "IOSCAR"
+    )
+
+    private val AC8227L_HINTS = listOf(
+        "8227", "AC8227", "MT8127", "YT921", "XYAUTO", "ALPS"
+    )
+
+    fun isObdDeviceHint(name: String?): Boolean {
+        val upper = (name ?: "").uppercase(Locale.US)
+        return OBD_NAME_HINTS.any { upper.contains(it) }
+    }
+
+    fun isAc8227lHardware(model: String?, hardware: String?, board: String?): Boolean {
+        val combined = listOfNotNull(model, hardware, board).joinToString(" ").uppercase(Locale.US)
+        return AC8227L_HINTS.any { combined.contains(it) }
+    }
+
+    fun extractChromeMajorVersion(versionName: String?): Int {
+        if (versionName.isNullOrBlank()) return 0
+        val head = versionName.trim().substringBefore('.')
+        return head.toIntOrNull() ?: 0
+    }
 }

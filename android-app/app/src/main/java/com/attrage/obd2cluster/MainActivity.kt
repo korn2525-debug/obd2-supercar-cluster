@@ -2,11 +2,18 @@ package com.attrage.obd2cluster
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.location.Location
@@ -18,42 +25,68 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.OnInitListener {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var assetLoader: WebViewAssetLoader
+
     private var bluetoothAdapter: BluetoothAdapter? = null
+    private var bleScanner: BluetoothLeScanner? = null
     private lateinit var elmClient: Elm327Client
     private lateinit var otaUpdater: OtaUpdater
     private var tts: TextToSpeech? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private var locationManager: LocationManager? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val discoveredMap = LinkedHashMap<String, JSONObject>()
+
     private var gpsRequested = false
     private var gpsListening = false
     private var swcEnabled = true
+    private var btReceiverRegistered = false
+    private var bleScanActive = false
+
+    @Volatile private var lastWebError = ""
+    @Volatile private var pendingBtAddress: String? = null
+    @Volatile private var pendingBleAddress: String? = null
+    @Volatile private var pendingBtScan = false
 
     @Volatile private var latestSpeed = 0
     @Volatile private var latestRpm = 850
@@ -66,12 +99,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     @Volatile private var gearMode = "cvt"
     @Volatile private var ectPreWarn = 95
     @Volatile private var ectAlert = 100
+    @Volatile private var ttsReady = false
 
-    @Volatile
-    private var ttsReady = false
-
-    @Volatile
-    private var pendingBtAddress: String? = null
+    private val scanTimeoutRunnable = Runnable { stopBtAndBleScanInternal(emitDone = true) }
 
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -87,11 +117,69 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         override fun onProviderDisabled(provider: String) {}
     }
 
+    private val btReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val dev: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    if (dev != null) {
+                        val addr = dev.address ?: return
+                        val name = try { dev.name } catch (_: SecurityException) { null }
+                        val devType = try { dev.type } catch (_: SecurityException) { BluetoothDevice.DEVICE_TYPE_CLASSIC }
+                        val transport = if (devType == BluetoothDevice.DEVICE_TYPE_LE) "ble" else "bt"
+                        val bonded = try { dev.bondState == BluetoothDevice.BOND_BONDED } catch (_: SecurityException) { false }
+                        recordDiscoveredDevice(addr, name, transport, bonded)
+                        pushDiscoveredDevicesToJs(scanning = true)
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    if (!bleScanActive) {
+                        pushDiscoveredDevicesToJs(scanning = false)
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val pairedJson = buildPairedDevicesJson()
+                    evalJs("window.OBD2Cluster && window.OBD2Cluster.onPairedDevices(${JSONObject.quote(pairedJson)})")
+                }
+            }
+        }
+    }
+
+    private val bleScanCallback = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onScanResult(callbackType: Int, result: ScanResult?) {
+            val dev = result?.device ?: return
+            val addr = dev.address ?: return
+            val name = result.scanRecord?.deviceName ?: try { dev.name } catch (_: SecurityException) { null }
+            val bonded = try { dev.bondState == BluetoothDevice.BOND_BONDED } catch (_: SecurityException) { false }
+            recordDiscoveredDevice(addr, name, "ble", bonded)
+            pushDiscoveredDevicesToJs(scanning = true)
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            bleScanActive = false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } catch (_: Exception) {
+        }
         enableImmersiveFullscreen()
+
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
 
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         bluetoothAdapter = btManager?.adapter
@@ -101,9 +189,30 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        tts = TextToSpeech(this, this)
+        try {
+            tts = TextToSpeech(this, this)
+        } catch (_: Exception) {
+            tts = null
+        }
 
-        webView = WebView(this).apply {
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#020305"))
+        }
+        setContentView(rootContainer)
+        createAndAttachWebView()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                moveTaskToBack(true)
+            }
+        })
+
+        ensureBluetoothPermissions(requestIfMissing = true)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createAndAttachWebView() {
+        val wv = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#020305"))
             settings.apply {
                 javaScriptEnabled = true
@@ -116,11 +225,29 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                 mediaPlaybackRequiresUserGesture = false
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        lastWebError = "${consoleMessage.sourceId()}:${consoleMessage.lineNumber()} ${consoleMessage.message()}"
+                            .take(240)
+                    }
+                    return super.onConsoleMessage(consoleMessage)
+                }
+            }
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    return assetLoader.shouldInterceptRequest(uri)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val url = request?.url?.toString() ?: return true
-                    if (url.startsWith("file:///android_asset/")) return false
+                    if (url.startsWith(ASSET_BASE_URL) || url.startsWith("file:///android_asset/")) {
+                        return false
+                    }
                     if (url.startsWith("https://", ignoreCase = true)) {
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -129,19 +256,53 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                     }
                     return true
                 }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            error?.description?.toString() ?: "Load error"
+                        } else {
+                            "Load error"
+                        }
+                        lastWebError = desc.take(180)
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    lastWebError = "WebView renderer restarted (low memory/GPU recovery)"
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            try {
+                                rootContainer.removeAllViews()
+                                view?.destroy()
+                            } catch (_: Exception) {
+                            }
+                            createAndAttachWebView()
+                        }
+                    }
+                    return true
+                }
             }
             addJavascriptInterface(ObdJsBridge(), "AndroidOBD")
-            loadUrl("file:///android_asset/index.html")
         }
-        setContentView(webView)
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                moveTaskToBack(true)
-            }
-        })
-
-        ensureBluetoothPermissions(requestIfMissing = true)
+        webView = wv
+        rootContainer.removeAllViews()
+        rootContainer.addView(
+            wv,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        wv.loadUrl("${ASSET_BASE_URL}index.html")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -150,68 +311,235 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     }
 
     override fun onDestroy() {
+        stopBtAndBleScanInternal(emitDone = false)
+        unregisterBtReceiver()
         stopGpsUpdates()
-        stopService(Intent(this, OverlayHudService::class.java))
+        try {
+            stopService(Intent(this, OverlayHudService::class.java))
+        } catch (_: Exception) {
+        }
         abandonAudioDuck()
-        tts?.stop()
-        tts?.shutdown()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
         tts = null
         elmClient.disconnect()
-        webView.destroy()
+        try {
+            rootContainer.removeAllViews()
+            webView.destroy()
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val thai = Locale("th", "TH")
-            val res = tts?.setLanguage(thai)
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.setLanguage(Locale.getDefault())
+            try {
+                val thai = Locale("th", "TH")
+                val res = tts?.setLanguage(thai)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.setLanguage(Locale.getDefault())
+                }
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { abandonAudioDuck() }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { abandonAudioDuck() }
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) { abandonAudioDuck() }
+                })
+                ttsReady = true
+            } catch (_: Exception) {
+                ttsReady = false
             }
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) { abandonAudioDuck() }
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) { abandonAudioDuck() }
-                override fun onStop(utteranceId: String?, interrupted: Boolean) { abandonAudioDuck() }
-            })
-            ttsReady = true
         } else {
             ttsReady = false
         }
     }
 
     private fun enableImmersiveFullscreen() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } catch (_: Exception) {
+        }
     }
 
     private fun requiredBtPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(
                 Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_SCAN
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.ACCESS_FINE_LOCATION
             )
         } else {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
 
-    private fun hasBluetoothPermissions(): Boolean {
-        return requiredBtPermissions().all { perm ->
+    private fun hasCoreBtPermissions(): Boolean {
+        val core = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return core.all { perm ->
             ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
         }
     }
 
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     private fun ensureBluetoothPermissions(requestIfMissing: Boolean): Boolean {
-        if (hasBluetoothPermissions()) return true
+        if (hasCoreBtPermissions()) return true
         if (requestIfMissing) {
             ActivityCompat.requestPermissions(this, requiredBtPermissions(), REQ_BT_PERMS)
         }
         return false
+    }
+
+    private fun ensureBtReceiverRegistered() {
+        if (btReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        try {
+            ContextCompat.registerReceiver(this, btReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            btReceiverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterBtReceiver() {
+        if (!btReceiverRegistered) return
+        try {
+            unregisterReceiver(btReceiver)
+        } catch (_: Exception) {
+        }
+        btReceiverRegistered = false
+    }
+
+    private fun recordDiscoveredDevice(address: String, name: String?, transport: String, bonded: Boolean) {
+        synchronized(discoveredMap) {
+            val prev = discoveredMap[address]
+            val finalName = if (!name.isNullOrBlank()) name else prev?.optString("name", "").orEmpty().ifEmpty { "Unknown ($address)" }
+            val finalTransport = if (prev?.optString("transport") == "ble" || transport == "ble") {
+                if (prev?.optString("transport") == "bt" && transport == "bt") "bt" else transport
+            } else "bt"
+            val obj = JSONObject().apply {
+                put("name", finalName)
+                put("address", address)
+                put("transport", finalTransport)
+                put("bonded", bonded || (prev?.optBoolean("bonded", false) == true))
+                put("isObdHint", ElmParsers.isObdDeviceHint(finalName))
+            }
+            discoveredMap[address] = obj
+        }
+    }
+
+    private fun pushDiscoveredDevicesToJs(scanning: Boolean) {
+        val arr = JSONArray()
+        synchronized(discoveredMap) {
+            for (v in discoveredMap.values) {
+                arr.put(v)
+            }
+        }
+        val payload = JSONObject().apply {
+            put("scanning", scanning)
+            put("devices", arr)
+        }
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onDiscoveredDevices($payload)")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBtAndBleScanInternal() {
+        val adapter = bluetoothAdapter
+        if (adapter == null) {
+            onStatus(JSONObject().apply {
+                put("state", "error")
+                put("title", "เครื่องนี้ไม่มีฮาร์ดแวร์ Bluetooth")
+                put("message", "ลองใช้ ELM327 Wi-Fi (192.168.0.10:35000)")
+            })
+            return
+        }
+        if (!adapter.isEnabled) {
+            onStatus(JSONObject().apply {
+                put("state", "error")
+                put("title", "Bluetooth ปิดอยู่")
+                put("message", "กรุณาเปิด Bluetooth ในตั้งค่าจอรถก่อนสแกน")
+            })
+            return
+        }
+
+        ensureBtReceiverRegistered()
+        stopBtAndBleScanInternal(emitDone = false)
+        synchronized(discoveredMap) { discoveredMap.clear() }
+
+        // Seed currently bonded devices first
+        try {
+            for (dev in adapter.bondedDevices) {
+                val addr = dev.address ?: continue
+                val name = dev.name ?: "Paired Device"
+                val isLe = dev.type == BluetoothDevice.DEVICE_TYPE_LE
+                recordDiscoveredDevice(addr, name, if (isLe) "ble" else "bt", bonded = true)
+            }
+        } catch (_: SecurityException) {
+        }
+        pushDiscoveredDevicesToJs(scanning = true)
+
+        try {
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+            adapter.startDiscovery()
+        } catch (_: Exception) {
+        }
+
+        try {
+            if (packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
+                val scanner = adapter.bluetoothLeScanner
+                if (scanner != null) {
+                    bleScanner = scanner
+                    bleScanActive = true
+                    scanner.startScan(bleScanCallback)
+                }
+            }
+        } catch (_: Exception) {
+            bleScanActive = false
+        }
+
+        mainHandler.removeCallbacks(scanTimeoutRunnable)
+        mainHandler.postDelayed(scanTimeoutRunnable, 10000L)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopBtAndBleScanInternal(emitDone: Boolean) {
+        mainHandler.removeCallbacks(scanTimeoutRunnable)
+        try {
+            if (hasCoreBtPermissions() && bluetoothAdapter?.isDiscovering == true) {
+                bluetoothAdapter?.cancelDiscovery()
+            }
+        } catch (_: Exception) {
+        }
+        if (bleScanActive) {
+            try {
+                bleScanner?.stopScan(bleScanCallback)
+            } catch (_: Exception) {
+            }
+            bleScanActive = false
+        }
+        if (emitDone) {
+            pushDiscoveredDevicesToJs(scanning = false)
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -225,19 +553,28 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             return
         }
         if (requestCode != REQ_BT_PERMS) return
-        if (hasBluetoothPermissions()) {
+        if (hasCoreBtPermissions()) {
             val pairedJson = buildPairedDevicesJson()
             evalJs("window.OBD2Cluster && window.OBD2Cluster.onPairedDevices(${JSONObject.quote(pairedJson)})")
-            val pending = pendingBtAddress
+            val pendingBt = pendingBtAddress
             pendingBtAddress = null
-            if (!pending.isNullOrBlank()) {
-                elmClient.connectBluetooth(pending)
+            val pendingBle = pendingBleAddress
+            pendingBleAddress = null
+            val wantScan = pendingBtScan
+            pendingBtScan = false
+            when {
+                wantScan -> startBtAndBleScanInternal()
+                !pendingBle.isNullOrBlank() -> elmClient.connectBle(pendingBle, this)
+                !pendingBt.isNullOrBlank() -> elmClient.connectBluetooth(pendingBt)
             }
         } else {
+            pendingBtScan = false
+            pendingBtAddress = null
+            pendingBleAddress = null
             val err = JSONObject().apply {
                 put("state", "error")
-                put("title", "ยังไม่ได้รับสิทธิ์ Bluetooth")
-                put("message", "กรุณากดอนุญาตสิทธิ์ Bluetooth เพื่อเชื่อม ELM327")
+                put("title", "ยังไม่ได้รับสิทธิ์ Bluetooth / Location")
+                put("message", "กรุณากดอนุญาตสิทธิ์ตำแหน่งและอุปกรณ์ใกล้เคียงเพื่อค้นหา ELM327")
             }
             onStatus(err)
         }
@@ -247,7 +584,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private fun buildPairedDevicesJson(): String {
         val arr = JSONArray()
         val adapter = bluetoothAdapter ?: return "[]"
-        if (!hasBluetoothPermissions()) return "[]"
+        if (!hasCoreBtPermissions()) return "[]"
         val bonded = try {
             adapter.bondedDevices
         } catch (_: SecurityException) {
@@ -255,15 +592,47 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
         for (dev in bonded) {
             val name = dev.name ?: "Bluetooth Device"
-            val upper = name.uppercase(Locale.US)
-            val isObd = upper.contains("OBD") || upper.contains("ELM") || upper.contains("VGATE") || upper.contains("V-LINK")
+            val isLe = try { dev.type == BluetoothDevice.DEVICE_TYPE_LE } catch (_: SecurityException) { false }
             arr.put(JSONObject().apply {
                 put("name", name)
                 put("address", dev.address ?: "")
-                put("isObdHint", isObd)
+                put("transport", if (isLe) "ble" else "bt")
+                put("bonded", true)
+                put("isObdHint", ElmParsers.isObdDeviceHint(name))
             })
         }
         return arr.toString()
+    }
+
+    private fun buildDiagnosticsJson(): String {
+        val wvPkg = try { WebViewCompat.getCurrentWebViewPackage(this) } catch (_: Exception) { null }
+        val wvVer = wvPkg?.versionName ?: ""
+        val wvMajor = ElmParsers.extractChromeMajorVersion(wvVer)
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRam = am?.isLowRamDevice ?: false
+        val isAc8227 = ElmParsers.isAc8227lHardware(Build.MODEL, Build.HARDWARE, Build.BOARD) ||
+            lowRam || (wvMajor in 1..85)
+        val locEnabled = locationManager?.let {
+            try { LocationManagerCompat.isLocationEnabled(it) } catch (_: Exception) { true }
+        } ?: true
+
+        return JSONObject().apply {
+            put("sdkInt", Build.VERSION.SDK_INT)
+            put("release", Build.VERSION.RELEASE ?: "")
+            put("model", Build.MODEL ?: "")
+            put("hardware", Build.HARDWARE ?: "")
+            put("webviewPkg", wvPkg?.packageName ?: "")
+            put("webviewVersion", wvVer)
+            put("webviewMajor", wvMajor)
+            put("isLowRam", lowRam)
+            put("isAc8227lLikely", isAc8227)
+            put("btSupported", bluetoothAdapter != null)
+            put("btEnabled", bluetoothAdapter?.isEnabled == true)
+            put("locationEnabled", locEnabled)
+            put("hasBtPerm", hasCoreBtPermissions())
+            put("hasLocationPerm", hasLocationPermission())
+            put("lastWebError", lastWebError)
+        }.toString()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -383,9 +752,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     @SuppressLint("MissingPermission")
     private fun startGpsUpdates() {
         val lm = locationManager ?: return
-        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!hasFine && !hasCoarse) {
+        if (!hasLocationPermission()) {
             ActivityCompat.requestPermissions(
                 this,
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
@@ -422,13 +789,19 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     private fun evalJs(script: String) {
         runOnUiThread {
-            if (!isFinishing && !isDestroyed) {
-                webView.evaluateJavascript(script, null)
+            if (!isFinishing && !isDestroyed && ::webView.isInitialized) {
+                try {
+                    webView.evaluateJavascript(script, null)
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
     private inner class ObdJsBridge {
+        @JavascriptInterface
+        fun getDeviceDiagnostics(): String = buildDiagnosticsJson()
+
         @JavascriptInterface
         fun getPairedDevices(): String {
             if (!ensureBluetoothPermissions(requestIfMissing = true)) {
@@ -438,7 +811,22 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
 
         @JavascriptInterface
+        fun startBtDiscovery() {
+            if (!ensureBluetoothPermissions(requestIfMissing = true)) {
+                pendingBtScan = true
+                return
+            }
+            runOnUiThread { startBtAndBleScanInternal() }
+        }
+
+        @JavascriptInterface
+        fun stopBtDiscovery() {
+            runOnUiThread { stopBtAndBleScanInternal(emitDone = true) }
+        }
+
+        @JavascriptInterface
         fun connectBluetooth(address: String) {
+            runOnUiThread { stopBtAndBleScanInternal(emitDone = false) }
             if (!ensureBluetoothPermissions(requestIfMissing = true)) {
                 pendingBtAddress = address
                 return
@@ -447,13 +835,27 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
 
         @JavascriptInterface
+        fun connectBle(address: String) {
+            runOnUiThread { stopBtAndBleScanInternal(emitDone = false) }
+            if (!ensureBluetoothPermissions(requestIfMissing = true)) {
+                pendingBleAddress = address
+                return
+            }
+            elmClient.connectBle(address, this@MainActivity)
+        }
+
+        @JavascriptInterface
         fun connectWifi(host: String, port: Int) {
+            runOnUiThread { stopBtAndBleScanInternal(emitDone = false) }
             elmClient.connectWifi(host, port)
         }
 
         @JavascriptInterface
         fun disconnect() {
             pendingBtAddress = null
+            pendingBleAddress = null
+            pendingBtScan = false
+            runOnUiThread { stopBtAndBleScanInternal(emitDone = false) }
             elmClient.disconnect()
         }
 
@@ -472,6 +874,16 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             runOnUiThread {
                 try {
                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openLocationSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 } catch (_: Exception) {
                 }
             }
@@ -643,7 +1055,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         @JavascriptInterface
         fun stopFloatingOverlay() {
             runOnUiThread {
-                stopService(Intent(this@MainActivity, OverlayHudService::class.java))
+                try {
+                    stopService(Intent(this@MainActivity, OverlayHudService::class.java))
+                } catch (_: Exception) {
+                }
             }
         }
 
@@ -665,6 +1080,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     }
 
     companion object {
+        private const val ASSET_BASE_URL = "https://appassets.androidplatform.net/assets/"
         private const val REQ_BT_PERMS = 1001
         private const val REQ_GPS_PERMS = 1002
     }

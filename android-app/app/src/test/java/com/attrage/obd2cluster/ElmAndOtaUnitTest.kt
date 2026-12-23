@@ -82,5 +82,20 @@ class ElmAndOtaUnitTest {
         assertEquals(-1, OtaVersionUtils.compareSemver("v5.2-beta", "5.2"))
         assertEquals(0, OtaVersionUtils.compareSemver("v5.2.0", "5.2"))
         assertEquals(-1, OtaVersionUtils.compareSemver("5.1", "5.2"))
+        assertEquals(1, OtaVersionUtils.compareSemver("v5.2.1", "5.2"))
+    }
+
+    @Test
+    fun detectsObdDeviceNamesAndAc8227lHardware() {
+        assertTrue(ElmParsers.isObdDeviceHint("OBDII"))
+        assertTrue(ElmParsers.isObdDeviceHint("Vgate iCar Pro BLE"))
+        assertFalse(ElmParsers.isObdDeviceHint("My Phone Speaker"))
+
+        assertTrue(ElmParsers.isAc8227lHardware("8227L_demo", "ac8227l", "mt8127"))
+        assertFalse(ElmParsers.isAc8227lHardware("Pixel 8", "tensor", "shiba"))
+
+        assertEquals(83, ElmParsers.extractChromeMajorVersion("83.0.4103.106"))
+        assertEquals(120, ElmParsers.extractChromeMajorVersion("120.0.6099.43"))
+        assertEquals(0, ElmParsers.extractChromeMajorVersion(null))
     }
 }
