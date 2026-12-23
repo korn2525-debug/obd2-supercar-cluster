@@ -197,7 +197,7 @@ object ElmParsers {
     )
 
     private val AC8227L_HINTS = listOf(
-        "8227", "AC8227", "MT8127", "YT921", "XYAUTO", "ALPS"
+        "8227", "AC8227", "MT8127", "YT921", "XYAUTO", "ALPS", "FULL_8227", "TS10", "TS7"
     )
 
     fun isObdDeviceHint(name: String?): Boolean {
@@ -205,9 +205,22 @@ object ElmParsers {
         return OBD_NAME_HINTS.any { upper.contains(it) }
     }
 
-    fun isAc8227lHardware(model: String?, hardware: String?, board: String?): Boolean {
-        val combined = listOfNotNull(model, hardware, board).joinToString(" ").uppercase(Locale.US)
+    fun isAc8227lHardware(vararg props: String?): Boolean {
+        val combined = props.filterNotNull().joinToString(" ").uppercase(Locale.US)
         return AC8227L_HINTS.any { combined.contains(it) }
+    }
+
+    fun shouldUseSoftwareRender(
+        mode: String?,
+        isAc8227: Boolean,
+        webviewMajor: Int,
+        rendererCrashed: Boolean
+    ): Boolean {
+        return when (mode?.lowercase(Locale.US)) {
+            "sw" -> true
+            "hw" -> false
+            else -> isAc8227 || (webviewMajor in 1..95) || rendererCrashed
+        }
     }
 
     fun extractChromeMajorVersion(versionName: String?): Int {

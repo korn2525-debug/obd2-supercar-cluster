@@ -57,6 +57,7 @@
     gpsSpeedTag: document.getElementById("gpsSpeedTag"),
     btnNight: document.getElementById("btnNight"),
     btnLiteMode: document.getElementById("btnLiteMode"),
+    btnRenderFix: document.getElementById("btnRenderFix"),
     btnSound: document.getElementById("btnSound"),
     btnDemo: document.getElementById("btnDemo"),
     btnSweep: document.getElementById("btnSweep"),
@@ -155,6 +156,9 @@
     loadNeedleR: document.getElementById("loadNeedleR"),
     needleEct: document.getElementById("needleEct"),
     needleLoad: document.getElementById("needleLoad"),
+    cssNeedleHero: document.getElementById("cssNeedleHero"),
+    cssNeedleEct: document.getElementById("cssNeedleEct"),
+    cssNeedleLoad: document.getElementById("cssNeedleLoad"),
     recessedTft: document.getElementById("recessedTft"),
     valSpeed: document.getElementById("valSpeed"),
     valGear: document.getElementById("valGear"),
@@ -199,6 +203,7 @@
     setGearMode: document.getElementById("setGearMode"),
     setShiftRpm: document.getElementById("setShiftRpm"),
     setLiteMode: document.getElementById("setLiteMode"),
+    setRenderMode: document.getElementById("setRenderMode"),
     setEctPreWarn: document.getElementById("setEctPreWarn"),
     setEctAlert: document.getElementById("setEctAlert"),
     setSpeedLimit: document.getElementById("setSpeedLimit"),
@@ -295,6 +300,17 @@
       dom.btnLiteMode.textContent = tag;
       dom.btnLiteMode.className = "btn " + (isLiteActive ? "btn-active-obd" : "btn-dark");
     }
+    if (dom.btnRenderFix) {
+      if (hasAndroidBridge && typeof window.AndroidOBD.getDeviceDiagnostics === "function") {
+        try { deviceDiag = JSON.parse(window.AndroidOBD.getDeviceDiagnostics() || "null"); } catch {}
+        const layer = deviceDiag && deviceDiag.activeLayer === "sw" ? "SW" : "HW";
+        dom.btnRenderFix.style.display = "inline-block";
+        dom.btnRenderFix.textContent = `🛡 ภาพนิ่ง: ${layer}`;
+        dom.btnRenderFix.className = "btn " + (layer === "SW" ? "btn-active-obd" : "btn-dark");
+      } else {
+        dom.btnRenderFix.style.display = "none";
+      }
+    }
   }
 
   const prevView = {};
@@ -320,7 +336,10 @@
       const availH = Math.max(240, vh - 102);
       scale = Math.min(1, availW / 1024, availH / 600);
     }
-    document.documentElement.style.setProperty("--cluster-scale", Math.max(0.3, scale).toFixed(4));
+    if (Math.abs(scale - 1) < 0.03) scale = 1;
+    const clamped = Math.max(0.3, scale);
+    document.documentElement.style.setProperty("--cluster-scale", clamped.toFixed(4));
+    dom.clusterHousing.style.transform = clamped === 1 ? "none" : "";
   }
   window.addEventListener("resize", updateClusterScale);
 
@@ -411,6 +430,9 @@
     if (telemetry.vin) dom.valVin.textContent = `VIN: ${telemetry.vin}`;
     if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
       try {
+        if (typeof window.AndroidOBD.setRenderMode === "function") {
+          window.AndroidOBD.setRenderMode(settings.renderMode || "auto");
+        }
         if (typeof window.AndroidOBD.setDisplayThresholds === "function") {
           window.AndroidOBD.setDisplayThresholds(settings.speedCalPct, settings.gearMode, settings.ectPreWarn, settings.ectAlert);
         }
@@ -938,26 +960,33 @@
     }
 
     updateTelemetryDom();
-    setAttr("chanOp", dom.channelLights, "opacity", (0.35 + (r / 8000) * 0.65).toFixed(2));
-
     const rpmDeg = -135 + (r / 8000) * 270;
     const rpmDegStr = rpmDeg.toFixed(2);
-    setAttr("heroNeedle", dom.heroNeedle, "transform", `rotate(${rpmDegStr} 200 200)`);
-    setAttr("heroShadow", dom.heroNeedleShadow, "transform", `translate(5,9) rotate(${rpmDegStr} 200 200)`);
 
-    const showTrail = r > 10;
-    setAttr("trailOp", dom.heroTrail, "opacity", showTrail ? "1" : "0");
-    if (showTrail) {
-      setAttr("trailOff", dom.heroTrail, "stroke-dashoffset", (C.HERO_CIRC - (r / 8000) * C.HERO_SWEEP_ARC).toFixed(2));
-    }
+    if (isLiteActive) {
+      if (prevView.liteHeroDeg !== rpmDegStr) {
+        prevView.liteHeroDeg = rpmDegStr;
+        dom.cssNeedleHero.style.transform = `rotate(${rpmDegStr}deg)`;
+      }
+    } else {
+      setAttr("chanOp", dom.channelLights, "opacity", (0.35 + (r / 8000) * 0.65).toFixed(2));
+      setAttr("heroNeedle", dom.heroNeedle, "transform", `rotate(${rpmDegStr} 200 200)`);
+      setAttr("heroShadow", dom.heroNeedleShadow, "transform", `translate(5,9) rotate(${rpmDegStr} 200 200)`);
 
-    for (let i = 0; i < heroLabels.length; i++) {
-      const item = heroLabels[i];
-      const near = Math.abs(r - item.rpm) < 520;
-      if (item.near !== near) {
-        item.near = near;
-        item.el.setAttribute("fill", near ? "#fff" : (item.isRed ? "#ef4444" : "#64748b"));
-        item.el.style.filter = (!isLiteActive && near) ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))" : "none";
+      const showTrail = r > 10;
+      setAttr("trailOp", dom.heroTrail, "opacity", showTrail ? "1" : "0");
+      if (showTrail) {
+        setAttr("trailOff", dom.heroTrail, "stroke-dashoffset", (C.HERO_CIRC - (r / 8000) * C.HERO_SWEEP_ARC).toFixed(2));
+      }
+
+      for (let i = 0; i < heroLabels.length; i++) {
+        const item = heroLabels[i];
+        const near = Math.abs(r - item.rpm) < 520;
+        if (item.near !== near) {
+          item.near = near;
+          item.el.setAttribute("fill", near ? "#fff" : (item.isRed ? "#ef4444" : "#64748b"));
+          item.el.style.filter = near ? "drop-shadow(0 0 8px rgba(255,255,255,0.95))" : "none";
+        }
       }
     }
 
@@ -967,7 +996,15 @@
     setText("valGear", dom.valGear, gearText);
 
     const ectNorm = Math.min(1, Math.max(0, (curr.ect - 40) / 80));
-    setAttr("needleEct", dom.needleEct, "transform", `rotate(${(-120 + ectNorm * 240).toFixed(2)} 110 110)`);
+    const ectDegStr = (-120 + ectNorm * 240).toFixed(2);
+    if (isLiteActive) {
+      if (prevView.liteEctDeg !== ectDegStr) {
+        prevView.liteEctDeg = ectDegStr;
+        dom.cssNeedleEct.style.transform = `rotate(${ectDegStr}deg)`;
+      }
+    } else {
+      setAttr("needleEct", dom.needleEct, "transform", `rotate(${ectDegStr} 110 110)`);
+    }
     setText("valEct", dom.valEct, `${c}°C`);
     setClass("valEctCls", dom.valEct, "sub-val-main" + (!isSweeping && isHot ? " warn-text" : (!isSweeping && isPreHot ? " prewarn-text" : (!isSweeping && isCold ? " cold-text" : ""))));
     setText("valVolt", dom.valVolt, `BAT ${v}V`);
@@ -975,7 +1012,15 @@
     setClass("leftPodCls", dom.leftPod, "pod-well sub-size" + (!isSweeping && (isHot || isLowVolt) ? " pod-critical" : (!isSweeping && isPreHot ? " pod-prewarn" : "")));
 
     const loadNorm = Math.min(1, Math.max(0, curr.load / 100));
-    setAttr("needleLoad", dom.needleLoad, "transform", `rotate(${(-120 + loadNorm * 240).toFixed(2)} 110 110)`);
+    const loadDegStr = (-120 + loadNorm * 240).toFixed(2);
+    if (isLiteActive) {
+      if (prevView.liteLoadDeg !== loadDegStr) {
+        prevView.liteLoadDeg = loadDegStr;
+        dom.cssNeedleLoad.style.transform = `rotate(${loadDegStr}deg)`;
+      }
+    } else {
+      setAttr("needleLoad", dom.needleLoad, "transform", `rotate(${loadDegStr} 110 110)`);
+    }
     setText("valLoad", dom.valLoad, `${l}%`);
     setText("valTps", dom.valTps, `TPS ${t}%`);
 
@@ -1268,7 +1313,19 @@
       settings.liteMode = isLiteActive ? "off" : "on";
       applySettingsUI();
       saveJson(C.SETTINGS_KEY, settings);
-      showToastMessage(isLiteActive ? "⚡ เปิดโหมดลื่นพิเศษ (ประหยัด GPU)" : "✨ ปิดโหมดลื่น (แสดงเอฟเฟกต์เต็ม)");
+      showToastMessage(isLiteActive ? "⚡ เปิดโหมดลื่นพิเศษ (เข็ม CSS)" : "✨ ปิดโหมดลื่น (แสดง SVG เต็ม)");
+    };
+  }
+  if (dom.btnRenderFix) {
+    dom.btnRenderFix.onclick = () => {
+      if (!hasAndroidBridge || typeof window.AndroidOBD.setRenderMode !== "function") return;
+      const curLayer = deviceDiag && deviceDiag.activeLayer === "sw" ? "sw" : "hw";
+      const nextMode = curLayer === "sw" ? "hw" : "sw";
+      settings.renderMode = nextMode;
+      const active = window.AndroidOBD.setRenderMode(nextMode);
+      applySettingsUI();
+      saveJson(C.SETTINGS_KEY, settings);
+      showToastMessage(active === "sw" ? "🛡 เปิด Software Render (กันจอกระพริบขาว)" : "🎮 สลับเป็น Hardware GPU Render");
     };
   }
   dom.btnSound.onclick = async () => {
@@ -1389,7 +1446,7 @@
       if (typeof data.handbrake === "boolean") {
         setHandbrakeState(data.handbrake);
       }
-      if (!isSweeping && !isBooting) syncSlidersToTarget();
+      if (!isSweeping && !isBooting && !isLiteActive) syncSlidersToTarget();
     }
   });
 

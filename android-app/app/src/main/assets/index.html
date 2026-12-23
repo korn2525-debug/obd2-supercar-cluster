@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2.1 - AC8227L Stability &amp; BT/BLE Scan (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2.2 - AC8227L Anti-Flicker &amp; CSS Needles (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2.1</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2.2</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -42,6 +42,7 @@
         <button type="button" class="btn btn-dark" id="btnObd">🔌 OBD2: จำลอง</button>
         <button type="button" class="btn btn-dark" id="btnSettings">⚙ ตั้งค่า</button>
         <button type="button" class="btn btn-dark" id="btnLiteMode" title="โหมดประหยัด GPU สำหรับจอรถ AC8227L">⚡ Lite</button>
+        <button type="button" class="btn btn-dark" id="btnRenderFix" title="สลับโหมดวาดหน้าจอ SW/HW เพื่อแก้จอกระพริบขาวบนจอ AC8227L" style="display:none;">🛡 ภาพนิ่ง</button>
         <button type="button" class="btn btn-dark" id="btnClean">⛶ เต็มจอ</button>
         <button type="button" class="btn btn-dark" id="btnNight">🌙 กลางคืน: ปิด</button>
         <button type="button" class="btn btn-active-sound" id="btnSound">🔊 เสียง: เปิด</button>
@@ -73,7 +74,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.1</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.2</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -174,6 +175,7 @@
                   <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle id="subEctDot" cx="110" cy="110" r="5" fill="#e2b857"/>
                 </g>
               </svg>
+              <div class="css-needle-wrap css-sub-needle" id="cssNeedleEct" aria-hidden="true"><div class="css-needle-bar ect"></div><div class="css-needle-cap sub"></div></div>
               <div class="sub-readout"><div class="sub-val-main" id="valEct">86°C</div><div class="sub-val-sec" id="valVolt">BAT 13.8V</div></div>
               <div class="sapphire-glass"></div>
             </div></div></div></div>
@@ -200,6 +202,7 @@
                   <circle cx="200" cy="200" r="25" fill="url(#capLathe)" stroke="#cbd5e1" stroke-width="2"/><circle cx="200" cy="200" r="15" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/><circle id="heroCapRing" cx="200" cy="200" r="9" fill="#090d14" stroke="#e2b857" stroke-width="1.5"/>
                 </g>
               </svg>
+              <div class="css-needle-wrap css-hero-needle" id="cssNeedleHero" aria-hidden="true"><div class="css-needle-bar hero"></div><div class="css-needle-cap hero"></div></div>
               <div class="recessed-tft" id="recessedTft"><div class="tft-speed" id="valSpeed">0</div><div class="tft-meta"><span id="valGear">GEAR P</span><span>KM/H</span></div></div>
               <div class="sapphire-glass"></div>
             </div></div></div></div>
@@ -213,6 +216,7 @@
                   <circle cx="110" cy="110" r="13" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/><circle cx="110" cy="110" r="5" fill="#f8fafc"/>
                 </g>
               </svg>
+              <div class="css-needle-wrap css-sub-needle" id="cssNeedleLoad" aria-hidden="true"><div class="css-needle-bar load"></div><div class="css-needle-cap sub"></div></div>
               <div class="sub-readout"><div class="sub-val-main" id="valLoad">22%</div><div class="sub-val-sec" id="valTps">TPS 15%</div></div>
               <div class="sapphire-glass"></div>
             </div></div></div></div>
@@ -361,12 +365,20 @@
             <label for="setNightDimPct">ความสว่างโหมดกลางคืน: <strong id="lblNightDimPct">55%</strong></label>
             <input type="range" id="setNightDimPct" min="20" max="85" step="5" value="55"/>
           </div>
-          <div class="form-field full">
-            <label for="setLiteMode">โหมดประหยัด GPU / กันค้าง-จอขาว (AC8227L Lite Mode)</label>
+          <div class="form-field">
+            <label for="setLiteMode">โหมดประหยัด GPU (AC8227L Lite Mode)</label>
             <select id="setLiteMode">
               <option value="auto">อัตโนมัติ (แนะนำสำหรับจอรถ Android)</option>
-              <option value="on">เปิดตลอด (ประหยัด CPU/GPU สูงสุด)</option>
-              <option value="off">ปิด (แสงเงาเต็มรูปแบบสำหรับ PC/จอสเปกสูง)</option>
+              <option value="on">เปิดตลอด (เข็ม CSS ประหยัดสูงสุด)</option>
+              <option value="off">ปิด (แสงเงาเต็มรูปแบบสำหรับ PC)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="setRenderMode">กันจอกระพริบขาว (WebView Render)</label>
+            <select id="setRenderMode">
+              <option value="auto">อัตโนมัติ (SW บน AC8227L / WebView เก่า)</option>
+              <option value="sw">Software Render (นิ่งสุด แก้จอกระพริบขาว)</option>
+              <option value="hw">Hardware GPU (ลื่นสุดถ้าจอรองรับ)</option>
             </select>
           </div>
           <label class="form-check">
@@ -486,7 +498,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.1 (Build 7)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.2 (Build 8)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
         </div>
         <div class="obd-row">

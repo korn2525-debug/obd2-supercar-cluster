@@ -105,7 +105,8 @@
         const d = JSON.parse(window.AndroidOBD.getDeviceDiagnostics() || "{}");
         const parts = [
           `เครื่อง: ${d.model || d.hardware || "Android"} (API ${d.sdkInt || "?"})`,
-          `WebView: Chrome ${d.webviewMajor || "?"}`
+          `WebView: Chrome ${d.webviewMajor || "?"}`,
+          `Render: ${String(d.activeLayer || "hw").toUpperCase()}`
         ];
         if (!d.btEnabled) parts.push("⚠ Bluetooth ปิดอยู่");
         if (d.locationEnabled === false) parts.push("⚠ Location ปิด (สแกน BT อาจไม่เจอ)");

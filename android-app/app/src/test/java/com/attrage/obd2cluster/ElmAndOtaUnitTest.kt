@@ -97,5 +97,12 @@ class ElmAndOtaUnitTest {
         assertEquals(83, ElmParsers.extractChromeMajorVersion("83.0.4103.106"))
         assertEquals(120, ElmParsers.extractChromeMajorVersion("120.0.6099.43"))
         assertEquals(0, ElmParsers.extractChromeMajorVersion(null))
+
+        assertTrue(ElmParsers.shouldUseSoftwareRender("sw", false, 120, false))
+        assertFalse(ElmParsers.shouldUseSoftwareRender("hw", true, 79, true))
+        assertTrue(ElmParsers.shouldUseSoftwareRender("auto", true, 120, false))
+        assertTrue(ElmParsers.shouldUseSoftwareRender("auto", false, 90, false))
+        assertTrue(ElmParsers.shouldUseSoftwareRender("auto", false, 120, true))
+        assertFalse(ElmParsers.shouldUseSoftwareRender("auto", false, 120, false))
     }
 }

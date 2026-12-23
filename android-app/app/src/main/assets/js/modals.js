@@ -61,6 +61,7 @@
     function openModal() {
       if (!hooks.checkSafetyGate("เมนูตั้งค่า")) return;
       if (dom.setLiteMode) dom.setLiteMode.value = C.settings.liteMode || "auto";
+      if (dom.setRenderMode) dom.setRenderMode.value = C.settings.renderMode || "auto";
       dom.setBootTitle.value = C.settings.bootTitle;
       dom.setGearMode.value = C.settings.gearMode;
       dom.setShiftRpm.value = C.settings.shiftRpm;
@@ -113,6 +114,8 @@
       const s = C.settings;
       const lm = dom.setLiteMode ? dom.setLiteMode.value : "auto";
       s.liteMode = (lm === "on" || lm === "off") ? lm : "auto";
+      const rm = dom.setRenderMode ? dom.setRenderMode.value : "auto";
+      s.renderMode = (rm === "sw" || rm === "hw") ? rm : "auto";
       const t = dom.setBootTitle.value.trim();
       s.bootTitle = t ? t.slice(0, 28) : C.DEFAULT_SETTINGS.bootTitle;
       s.gearMode = dom.setGearMode.value === "mt" ? "mt" : "cvt";
@@ -162,6 +165,7 @@
 
       if (typeof window.AndroidOBD === "object" && window.AndroidOBD) {
         try {
+          if (typeof window.AndroidOBD.setRenderMode === "function") window.AndroidOBD.setRenderMode(s.renderMode);
           if (typeof window.AndroidOBD.setPollingMode === "function") window.AndroidOBD.setPollingMode(s.pollingMode);
           if (typeof window.AndroidOBD.setBootAutoLaunch === "function") window.AndroidOBD.setBootAutoLaunch(s.bootAutoLaunch);
           if (s.bootAutoLaunch && typeof window.AndroidOBD.hasOverlayPermission === "function" && !window.AndroidOBD.hasOverlayPermission()) {

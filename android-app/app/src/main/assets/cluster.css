@@ -293,6 +293,96 @@ body.lite-mode .btn {
   transition: none !important;
 }
 
+.css-needle-wrap {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 3;
+  pointer-events: none;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: rotate(-135deg);
+}
+body.lite-mode .css-needle-wrap { display: block; }
+body.lite-mode #heroNeedle,
+body.lite-mode #heroNeedleShadow,
+body.lite-mode #heroTrail,
+body.lite-mode #needleEct,
+body.lite-mode #needleLoad { display: none !important; }
+
+.css-needle-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 3px 3px 1px 1px;
+}
+.css-needle-bar.hero {
+  width: 6px;
+  height: 184px;
+  top: -150px;
+  background: #ff453a;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+}
+.css-needle-bar.ect {
+  width: 4px;
+  height: 94px;
+  top: -79px;
+  background: #f8fafc;
+}
+.css-needle-bar.ect::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: #ef233c;
+  border-radius: 2px 2px 0 0;
+}
+.css-needle-bar.load {
+  width: 4px;
+  height: 94px;
+  top: -79px;
+  background: var(--accent-soft);
+}
+.css-needle-cap {
+  position: absolute;
+  border-radius: 50%;
+  background: #1e293b;
+  border: 2px solid #cbd5e1;
+}
+.css-needle-cap.hero {
+  width: 44px;
+  height: 44px;
+  left: -22px;
+  top: -22px;
+}
+.css-needle-cap.hero::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: #090d14;
+  border: 1.5px solid var(--accent);
+}
+.css-needle-cap.sub {
+  width: 24px;
+  height: 24px;
+  left: -12px;
+  top: -12px;
+}
+.css-needle-cap.sub::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .cockpit-body {
   position: relative;
   flex: 1;

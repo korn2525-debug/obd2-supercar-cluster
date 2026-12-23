@@ -101,8 +101,8 @@ test("clearElement removes children without replaceChildren and resolveLiteMode 
   assert.equal(children.length, 0);
 
   assert.equal(C.resolveLiteMode("on", null, {}), true);
-  assert.equal(C.resolveLiteMode("off", { isAc8227lLikely: true }, {}), false);
+  assert.equal(C.resolveLiteMode("off", { isAc8227lLikely: true }, { hasAndroidBridge: true }), false);
   assert.equal(C.resolveLiteMode("auto", { isAc8227lLikely: true, webviewMajor: 83 }, {}), true);
   assert.equal(C.resolveLiteMode("auto", { isAc8227lLikely: false, isLowRam: false, webviewMajor: 120, sdkInt: 34 }, {}), false);
-  assert.equal(C.resolveLiteMode("auto", null, { hasAndroidBridge: true, hardwareConcurrency: 4 }), true);
+  assert.equal(C.resolveLiteMode("auto", null, { hasAndroidBridge: true }), true);
 });

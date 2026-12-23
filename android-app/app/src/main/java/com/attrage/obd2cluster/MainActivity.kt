@@ -16,6 +16,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -32,6 +33,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
@@ -84,6 +86,16 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private var bleScanActive = false
 
     @Volatile private var lastWebError = ""
+    @Volatile private var renderMode = "auto"
+    @Volatile private var activeLayer = "hw"
+    @Volatile private var rendererCrashed = false
+    private var renderRecoveryCount = 0
+
+    private val telemetryLock = Any()
+    private var pendingTelemetry: JSONObject? = null
+    private var telemetryFlushQueued = false
+    private var lastTelemetryDispatchMs = 0L
+
     @Volatile private var pendingBtAddress: String? = null
     @Volatile private var pendingBleAddress: String? = null
     @Volatile private var pendingBtScan = false
@@ -172,9 +184,12 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         super.onCreate(savedInstanceState)
 
         try {
+            window.setBackgroundDrawable(ColorDrawable(Color.parseColor("#020305")))
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (_: Exception) {
         }
+        renderMode = getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RENDER_MODE, "auto") ?: "auto"
         enableImmersiveFullscreen()
 
         assetLoader = WebViewAssetLoader.Builder()
@@ -214,6 +229,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private fun createAndAttachWebView() {
         val wv = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#020305"))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -276,16 +294,20 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                     view: WebView?,
                     detail: RenderProcessGoneDetail?
                 ): Boolean {
-                    lastWebError = "WebView renderer restarted (low memory/GPU recovery)"
-                    mainHandler.post {
-                        if (!isFinishing && !isDestroyed) {
-                            try {
-                                rootContainer.removeAllViews()
-                                view?.destroy()
-                            } catch (_: Exception) {
+                    rendererCrashed = true
+                    lastWebError = "WebView renderer restarted (switched to SW render)"
+                    renderRecoveryCount++
+                    if (renderRecoveryCount <= 3) {
+                        mainHandler.postDelayed({
+                            if (!isFinishing && !isDestroyed) {
+                                try {
+                                    rootContainer.removeAllViews()
+                                    view?.destroy()
+                                } catch (_: Exception) {
+                                }
+                                createAndAttachWebView()
                             }
-                            createAndAttachWebView()
-                        }
+                        }, 250L)
                     }
                     return true
                 }
@@ -293,6 +315,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             addJavascriptInterface(ObdJsBridge(), "AndroidOBD")
         }
 
+        applyWebViewLayerType(wv)
         webView = wv
         rootContainer.removeAllViews()
         rootContainer.addView(
@@ -610,8 +633,9 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         val wvMajor = ElmParsers.extractChromeMajorVersion(wvVer)
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val lowRam = am?.isLowRamDevice ?: false
-        val isAc8227 = ElmParsers.isAc8227lHardware(Build.MODEL, Build.HARDWARE, Build.BOARD) ||
-            lowRam || (wvMajor in 1..85)
+        val isAc8227 = ElmParsers.isAc8227lHardware(
+            Build.MODEL, Build.HARDWARE, Build.BOARD, Build.PRODUCT, Build.DEVICE, Build.BRAND, Build.FINGERPRINT
+        ) || lowRam || (wvMajor in 1..85)
         val locEnabled = locationManager?.let {
             try { LocationManagerCompat.isLocationEnabled(it) } catch (_: Exception) { true }
         } ?: true
@@ -626,6 +650,8 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             put("webviewMajor", wvMajor)
             put("isLowRam", lowRam)
             put("isAc8227lLikely", isAc8227)
+            put("renderMode", renderMode)
+            put("activeLayer", activeLayer)
             put("btSupported", bluetoothAdapter != null)
             put("btEnabled", bluetoothAdapter?.isEnabled == true)
             put("locationEnabled", locEnabled)
@@ -652,6 +678,27 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         return super.onKeyDown(keyCode, event)
     }
 
+    private fun computeShouldUseSwRender(): Boolean {
+        val wvPkg = try { WebViewCompat.getCurrentWebViewPackage(this) } catch (_: Exception) { null }
+        val wvMajor = ElmParsers.extractChromeMajorVersion(wvPkg?.versionName)
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRam = am?.isLowRamDevice ?: false
+        val isAc8227 = ElmParsers.isAc8227lHardware(
+            Build.MODEL, Build.HARDWARE, Build.BOARD, Build.PRODUCT, Build.DEVICE, Build.BRAND, Build.FINGERPRINT
+        ) || lowRam
+        return ElmParsers.shouldUseSoftwareRender(renderMode, isAc8227, wvMajor, rendererCrashed)
+    }
+
+    private fun applyWebViewLayerType(wv: WebView): String {
+        val useSw = computeShouldUseSwRender()
+        activeLayer = if (useSw) "sw" else "hw"
+        try {
+            wv.setLayerType(if (useSw) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_HARDWARE, null)
+        } catch (_: Exception) {
+        }
+        return activeLayer
+    }
+
     override fun onTelemetry(data: JSONObject) {
         if (data.has("speed")) latestSpeed = kotlin.math.max(0, kotlin.math.round(data.optDouble("speed", latestSpeed.toDouble()) * (1.0 + speedCalPct / 100.0)).toInt())
         if (data.has("rpm")) latestRpm = kotlin.math.round(data.optDouble("rpm", latestRpm.toDouble())).toInt()
@@ -665,7 +712,37 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             latestTurnRight = true
         }
         pushOverlayTelemetry()
-        evalJs("window.OBD2Cluster && window.OBD2Cluster.onTelemetry($data)")
+
+        val delayMs: Long
+        synchronized(telemetryLock) {
+            val merged = pendingTelemetry ?: JSONObject()
+            val keys = data.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                merged.put(k, data.opt(k))
+            }
+            pendingTelemetry = merged
+            if (telemetryFlushQueued) return
+            telemetryFlushQueued = true
+            val elapsed = System.currentTimeMillis() - lastTelemetryDispatchMs
+            delayMs = if (elapsed >= 45L) 0L else (45L - elapsed)
+        }
+
+        mainHandler.postDelayed({
+            val toSend: JSONObject?
+            synchronized(telemetryLock) {
+                telemetryFlushQueued = false
+                toSend = pendingTelemetry
+                pendingTelemetry = null
+                lastTelemetryDispatchMs = System.currentTimeMillis()
+            }
+            if (toSend != null && !isFinishing && !isDestroyed && ::webView.isInitialized) {
+                try {
+                    webView.evaluateJavascript("window.OBD2Cluster && window.OBD2Cluster.onTelemetry($toSend)", null)
+                } catch (_: Exception) {
+                }
+            }
+        }, delayMs)
     }
 
     private fun pushOverlayTelemetry() {
@@ -801,6 +878,26 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     private inner class ObdJsBridge {
         @JavascriptInterface
         fun getDeviceDiagnostics(): String = buildDiagnosticsJson()
+
+        @JavascriptInterface
+        fun setRenderMode(mode: String): String {
+            val clean = when (mode.lowercase(Locale.US)) {
+                "sw" -> "sw"
+                "hw" -> "hw"
+                else -> "auto"
+            }
+            renderMode = clean
+            getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_RENDER_MODE, clean)
+                .apply()
+            runOnUiThread {
+                if (::webView.isInitialized) {
+                    applyWebViewLayerType(webView)
+                }
+            }
+            return if (computeShouldUseSwRender()) "sw" else "hw"
+        }
 
         @JavascriptInterface
         fun getPairedDevices(): String {
@@ -1081,6 +1178,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     companion object {
         private const val ASSET_BASE_URL = "https://appassets.androidplatform.net/assets/"
+        private const val KEY_RENDER_MODE = "render_mode"
         private const val REQ_BT_PERMS = 1001
         private const val REQ_GPS_PERMS = 1002
     }

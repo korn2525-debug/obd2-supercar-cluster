@@ -185,7 +185,6 @@ class BleElmStreamTransport private constructor(
             val readyLatch = CountDownLatch(1)
             var errorMsg: String? = null
             var transportRef: BleElmStreamTransport? = null
-            var gattHolder: BluetoothGatt? = null
 
             val cb = object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -259,7 +258,7 @@ class BleElmStreamTransport private constructor(
                 }
             }
 
-            gattHolder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val gattHolder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 device.connectGatt(context.applicationContext, false, cb, BluetoothDevice.TRANSPORT_LE)
             } else {
                 device.connectGatt(context.applicationContext, false, cb)

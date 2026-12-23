@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.1";
-  const APP_BUILD = 7;
+  const APP_VERSION = "5.2.2";
+  const APP_BUILD = 8;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -37,6 +37,7 @@
   const DEFAULT_SETTINGS = {
     ambient: "gold",
     liteMode: "auto",
+    renderMode: "auto",
     night: false,
     nightDimPct: 55,
     autoNight: false,
@@ -135,16 +136,13 @@
   function resolveLiteMode(modeVal, diagObj, runtimeEnv) {
     if (modeVal === "on") return true;
     if (modeVal === "off") return false;
+    const env = runtimeEnv || (typeof globalThis !== "undefined" ? globalThis : {});
+    if (env.hasAndroidBridge) return true;
     const d = diagObj && typeof diagObj === "object" ? diagObj : null;
     if (d) {
       if (d.isAc8227lLikely || d.isLowRam) return true;
-      if (typeof d.webviewMajor === "number" && d.webviewMajor > 0 && d.webviewMajor < 86) return true;
+      if (typeof d.webviewMajor === "number" && d.webviewMajor > 0 && d.webviewMajor < 90) return true;
       if (typeof d.sdkInt === "number" && d.sdkInt > 0 && d.sdkInt <= 29) return true;
-    }
-    const env = runtimeEnv || (typeof globalThis !== "undefined" ? globalThis : {});
-    if (env.hasAndroidBridge) {
-      const cores = Number(env.hardwareConcurrency || 0);
-      if (cores > 0 && cores <= 4) return true;
     }
     return false;
   }
@@ -205,6 +203,7 @@
     return {
       ambient: AMBIENT_PRESETS[p.ambient] ? p.ambient : DEFAULT_SETTINGS.ambient,
       liteMode: (p.liteMode === "on" || p.liteMode === "off") ? p.liteMode : "auto",
+      renderMode: (p.renderMode === "sw" || p.renderMode === "hw") ? p.renderMode : "auto",
       night: typeof p.night === "boolean" ? p.night : DEFAULT_SETTINGS.night,
       nightDimPct: Math.round(clamp(p.nightDimPct, 20, 85, DEFAULT_SETTINGS.nightDimPct)),
       autoNight: typeof p.autoNight === "boolean" ? p.autoNight : DEFAULT_SETTINGS.autoNight,
