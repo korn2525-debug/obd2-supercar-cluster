@@ -121,15 +121,16 @@ test("compareSemver and classifyReleaseRelation support upgrades, rollbacks, and
   assert.equal(C.DEFAULT_SETTINGS.autoMiniOnHome, "always");
 });
 
-test("formatCapabilityReportText formats OBD PIDs, CVT probe, CAN IDs, and wizard findings", () => {
+test("formatCapabilityReportText formats OBD PIDs, CVT probe, ETACS probe, CAN IDs, and wizard findings", () => {
   const txt = C.formatCapabilityReportText(
     {
       ok: true,
       protocol: "ISO 15765-4 CAN",
-      vin: "MMCXTA13A0H000001",
-      supportedPids: ["0105", "010F", "012F"],
-      samples: { "0105": "86°C", "010F": "38°C" },
-      cvtProbe: { "2101": "61 01 1A" },
+      vin: "MMTSTA13AEH026934",
+      supportedPids: ["0105", "010F", "0149"],
+      samples: { "0105": "86°C", "010F": "38°C", "0149": "16%" },
+      cvtProbe: { "2101": "OK: 6101FFFF" },
+      etacsProbe: { "620 (ETACS)": "ALIVE_NRC: 7F2112" },
       canIds: ["218", "312", "424"],
       canBufferFull: false,
       totalCanFrames: 18
@@ -139,10 +140,11 @@ test("formatCapabilityReportText formats OBD PIDs, CVT probe, CAN IDs, and wizar
       headlight: []
     }
   );
-  assert.ok(txt.includes("v5.2.5"));
+  assert.ok(txt.includes("v5.2.6"));
   assert.ok(txt.includes("0105: อุณหภูมิน้ำหล่อเย็น (ECT) => 86°C"));
-  assert.ok(txt.includes("010F: อุณหภูมิอากาศเข้า (IAT) => 38°C"));
-  assert.ok(txt.includes("2101: 61 01 1A"));
+  assert.ok(txt.includes("0149: ตำแหน่งแป้นคันเร่ง (Pedal D) => 16%"));
+  assert.ok(txt.includes("2101: OK: 6101FFFF"));
+  assert.ok(txt.includes("620 (ETACS): ALIVE_NRC: 7F2112"));
   assert.ok(txt.includes("IDs: 218, 312, 424"));
   assert.ok(txt.includes("ประตูเปิด (Door): ID=424 Byte=1 Mask=08 (3/3)"));
   assert.ok(txt.includes("ไฟหน้า / ไฟหรี่ (Headlight): ไม่พบบิตที่เปลี่ยนค่า"));

@@ -144,5 +144,11 @@ class ElmAndOtaUnitTest {
         assertEquals("38°C", ElmParsers.formatCapabilityPidSample("010F", "410F4E"))
         assertEquals("13.85V", ElmParsers.formatCapabilityPidSample("0142", "4142361A"))
         assertEquals("75%", ElmParsers.formatCapabilityPidSample("012F", "412FBF"))
+        assertEquals("20%", ElmParsers.formatCapabilityPidSample("0149", "414933"))
+
+        assertEquals("OK", ElmParsers.classifyActiveProbeResponse("6101FFFF"))
+        assertEquals("ALIVE_NRC", ElmParsers.classifyActiveProbeResponse("7F 21 12"))
+        assertEquals("NONE", ElmParsers.classifyActiveProbeResponse("NO DATA"))
+        assertEquals("NONE", ElmParsers.classifyActiveProbeResponse("?"))
     }
 }

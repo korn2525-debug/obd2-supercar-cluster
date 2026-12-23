@@ -806,66 +806,114 @@ class Elm327Client(
         val supported = LinkedHashSet<String>()
         val samples = JSONObject()
         val cvtProbe = JSONObject()
+        val etacsProbe = JSONObject()
         val canIds = LinkedHashSet<String>()
         var canBufferFull = false
         var totalCanFrames = 0
 
         try {
-            // 1) Scan OBD-II Mode 01 supported PID bitmasks (0100..0180)
-            val blocks = listOf("0100", "0120", "0140", "0160", "0180")
-            for (i in blocks.indices) {
-                val basePid = blocks[i]
-                if (i > 0 && !supported.contains(basePid)) break
-                val raw = sendCommand(input, output, basePid, 1400L)
-                val decoded = ElmParsers.parseSupportedPidBitmask(basePid, raw)
-                supported.addAll(decoded)
-            }
-
-            // 2) Sample useful supported Mode 01 PIDs once
-            val sampleCandidates = listOf(
-                "0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D",
-                "010E", "010F", "0111", "011F", "012F", "0133", "0142", "0146", "015C"
-            )
-            for (pid in sampleCandidates) {
-                if (sessionGen.get() != gen) break
-                if (supported.contains(pid)) {
-                    val raw = sendCommand(input, output, pid, 800L)
-                    val valStr = ElmParsers.formatCapabilityPidSample(pid, raw)
-                    if (valStr.isNotEmpty()) {
-                        samples.put(pid, valStr)
+            // 1) Scan ECM (7E0) Mode 01 supported PID bitmasks (0100..0180) so TCM doesn't mask ECM
+            try {
+                sendCommand(input, output, "ATSH 7E0", 450L)
+                val blocks = listOf("0100", "0120", "0140", "0160", "0180")
+                for (i in blocks.indices) {
+                    val basePid = blocks[i]
+                    if (i > 0 && !supported.contains(basePid)) break
+                    val raw = sendCommand(input, output, basePid, 1200L)
+                    supported.addAll(ElmParsers.parseSupportedPidBitmask(basePid, raw))
+                }
+                // Fallback to broadcast 7DF if 7E0 returned nothing (e.g. non-CAN protocol)
+                if (supported.isEmpty()) {
+                    sendCommand(input, output, "ATSH 7DF", 450L)
+                    for (i in blocks.indices) {
+                        val basePid = blocks[i]
+                        if (i > 0 && !supported.contains(basePid)) break
+                        val raw = sendCommand(input, output, basePid, 1200L)
+                        supported.addAll(ElmParsers.parseSupportedPidBitmask(basePid, raw))
                     }
                 }
-            }
 
-            // 3) Probe Mitsubishi / JATCO CVT7 TCM (header 7E1, Mode 21)
-            try {
-                sendCommand(input, output, "ATSH 7E1", 500L)
-                for (cmd in listOf("2101", "2110")) {
+                // 2) Sample useful supported Mode 01 PIDs once
+                val sampleCandidates = listOf(
+                    "0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D",
+                    "010E", "010F", "0110", "0111", "011F", "012F", "0133", "0142",
+                    "0146", "0149", "015C"
+                )
+                for (pid in sampleCandidates) {
                     if (sessionGen.get() != gen) break
-                    val raw = sendCommand(input, output, cmd, 950L)
+                    if (supported.contains(pid)) {
+                        val raw = sendCommand(input, output, pid, 700L)
+                        val valStr = ElmParsers.formatCapabilityPidSample(pid, raw)
+                        if (valStr.isNotEmpty()) {
+                            samples.put(pid, valStr)
+                        }
+                    }
+                }
+
+                // 3) Sweep Mitsubishi / JATCO CVT7 TCM (header 7E1, Mode 21)
+                sendCommand(input, output, "ATSH 7E1", 450L)
+                val cvtCmds = listOf(
+                    "2101", "2102", "2103", "2104", "2105", "2106", "2108", "2109",
+                    "210A", "210B", "2110", "2111", "2112", "2113", "2114", "2115",
+                    "2116", "2117", "2118", "2119", "2120", "2121", "2122", "2123",
+                    "2124", "2125"
+                )
+                for (cmd in cvtCmds) {
+                    if (sessionGen.get() != gen) break
+                    val raw = sendCommand(input, output, cmd, 400L)
                         .replace(Regex("\\s+"), " ")
                         .trim()
-                        .take(120)
-                    cvtProbe.put(cmd, raw.ifEmpty { "NO RESPONSE" })
+                        .take(96)
+                    val cls = ElmParsers.classifyActiveProbeResponse(raw)
+                    if (cls != "NONE" || cmd == "2101") {
+                        cvtProbe.put(cmd, if (cls == "NONE") "NO DATA" else "$cls: $raw")
+                    }
+                }
+
+                // 4) Active knock on Mitsubishi Body / ETACS / Meter / ABS / EPS / AC ECUs
+                val ecuTargets = listOf(
+                    "620" to "ETACS (Doors/Lights/Turn)",
+                    "680" to "Meter Cluster (Handbrake/ODO)",
+                    "710" to "ABS/ASC (Brake Pedal)",
+                    "712" to "EPS (Steering)",
+                    "740" to "A/C Climate",
+                    "760" to "KOS/Immo"
+                )
+                for ((hdr, label) in ecuTargets) {
+                    if (sessionGen.get() != gen) break
+                    sendCommand(input, output, "ATSH $hdr", 350L)
+                    var raw = sendCommand(input, output, "2101", 450L)
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .take(96)
+                    var cls = ElmParsers.classifyActiveProbeResponse(raw)
+                    if (cls == "NONE") {
+                        raw = sendCommand(input, output, "2100", 350L)
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                            .take(96)
+                        cls = ElmParsers.classifyActiveProbeResponse(raw)
+                    }
+                    etacsProbe.put("$hdr ($label)", if (cls == "NONE") "NO DATA" else "$cls: $raw")
                 }
             } finally {
                 try {
-                    sendCommand(input, output, "ATSH 7DF", 500L)
+                    sendCommand(input, output, "ATSH 7DF", 450L)
                 } catch (_: Exception) {
                 }
             }
 
-            // 4) Quick passive CAN Bus ID scan (900ms ATMA burst)
+            // 5) Quick passive CAN Bus ID scan (550ms ATMA burst)
             try {
-                sendCommand(input, output, "ATH1", 400L)
-                sendCommand(input, output, "ATS1", 400L)
+                sendCommand(input, output, "ATH1", 350L)
+                sendCommand(input, output, "ATS1", 350L)
                 while (input.available() > 0) input.read()
                 output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
                 output.flush()
 
                 val sb = StringBuilder()
                 val buf = ByteArray(512)
-                val deadline = System.currentTimeMillis() + 900L
+                val deadline = System.currentTimeMillis() + 550L
                 while (sessionGen.get() == gen && System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted) {
                     val avail = input.available()
                     if (avail > 0) {
@@ -912,6 +960,7 @@ class Elm327Client(
             report.put("supportedPids", JSONArray(supported.toList()))
             report.put("samples", samples)
             report.put("cvtProbe", cvtProbe)
+            report.put("etacsProbe", etacsProbe)
             report.put("canIds", JSONArray(canIds.sorted()))
             report.put("canBufferFull", canBufferFull)
             report.put("totalCanFrames", totalCanFrames)

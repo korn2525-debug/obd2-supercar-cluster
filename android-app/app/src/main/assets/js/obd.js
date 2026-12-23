@@ -481,9 +481,9 @@
     if (dom.btnScanCapabilities) {
       dom.btnScanCapabilities.onclick = () => {
         stopCanSniffer();
-        dom.btnScanCapabilities.textContent = "⏳ กำลังสแกน ECU + CVT + CAN...";
+        dom.btnScanCapabilities.textContent = "⏳ กำลังสแกน ECM + CVT + ETACS...";
         if (dom.capScanBox) {
-          dom.capScanBox.textContent = "กำลังส่งคำสั่ง 0100..0180 + ลองถามเกียร์ CVT (7E1) + ตรวจเฟรม CAN (รอประมาณ 3-5 วินาที)...";
+          dom.capScanBox.textContent = "กำลังสแกน 7E0 (ECM) + 7E1 (CVT7) + 620/680/710/712/740/760 (ETACS/ตัวถัง) + CAN (รอประมาณ 6-10 วินาที)...";
         }
         if (hasAndroidObd() && typeof window.AndroidOBD.requestCapabilityScan === "function") {
           window.AndroidOBD.requestCapabilityScan();
@@ -492,8 +492,8 @@
             window.OBD2Cluster.onCapabilityScan({
               ok: true,
               protocol: "DEMO ISO 15765-4 CAN (11bit 500k)",
-              vin: C.telemetry.vin || "MMCXTA13A0H000001 (DEMO)",
-              supportedPids: ["0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D", "010E", "010F", "0111", "011F", "012F", "0133", "0142"],
+              vin: C.telemetry.vin || "MMTSTA13AEH026934 (DEMO)",
+              supportedPids: ["0101", "0104", "0105", "0106", "0107", "010B", "010C", "010D", "010E", "010F", "0111", "011F", "012F", "0133", "0142", "0149"],
               samples: {
                 "0101": "MIL OFF (0 DTC)",
                 "0104": "22%",
@@ -509,9 +509,15 @@
                 "011F": "420 s",
                 "012F": "68%",
                 "0133": "101 kPa",
-                "0142": "13.85V"
+                "0142": "14.19V",
+                "0149": "16%"
               },
-              cvtProbe: { "2101": "61 01 1A 4B 00 (DEMO)", "2110": "61 10 00 52 (DEMO)" },
+              cvtProbe: { "2101": "OK: 6101FFFF (DEMO)", "2110": "OK: 61100052 (DEMO)" },
+              etacsProbe: {
+                "620 (ETACS (Doors/Lights/Turn))": "OK: 61010820 (DEMO)",
+                "680 (Meter Cluster (Handbrake/ODO))": "ALIVE_NRC: 7F2112 (DEMO)",
+                "710 (ABS/ASC (Brake Pedal))": "NO DATA"
+              },
               canIds: ["208", "218", "312", "3A0", "412", "424"],
               canBufferFull: false,
               totalCanFrames: 42
@@ -524,7 +530,28 @@
     if (dom.btnExportCapReport) {
       dom.btnExportCapReport.onclick = () => {
         const text = C.formatCapabilityReportText(lastCapReport, wizardFindings);
-        C.downloadTextFile(`vehicle-capability-${Date.now()}.txt`, text, "text/plain;charset=utf-8");
+        const fname = `vehicle-capability-${Date.now()}.txt`;
+        const res = C.downloadTextFile(fname, text, "text/plain;charset=utf-8");
+        if (dom.capScanBox) {
+          const note = res && res.ok
+            ? `[✓ บันทึกไฟล์แล้ว: ${res.path || fname}]\n\n`
+            : `[⚠ บันทึกไม่สำเร็จ: ${(res && res.message) || "error"}]\n\n`;
+          dom.capScanBox.textContent = note + text;
+          dom.capScanBox.scrollTop = 0;
+        }
+      };
+    }
+
+    if (dom.btnShareCapReport) {
+      dom.btnShareCapReport.onclick = () => {
+        const text = C.formatCapabilityReportText(lastCapReport, wizardFindings);
+        if (hasAndroidObd() && typeof window.AndroidOBD.shareTextReport === "function") {
+          window.AndroidOBD.shareTextReport("OBD2 Vehicle Capability Report", text);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            if (dom.capScanBox) dom.capScanBox.textContent = "[✓ คัดลอกรายงานลงคลิปบอร์ดแล้ว]\n\n" + text;
+          }).catch(() => {});
+        }
       };
     }
 
@@ -881,7 +908,7 @@
         }
       },
       onCapabilityScan(report) {
-        if (dom.btnScanCapabilities) dom.btnScanCapabilities.textContent = "🔎 สแกน PID & CAN รถคันนี้";
+        if (dom.btnScanCapabilities) dom.btnScanCapabilities.textContent = "🔎 สแกน ECU & ETACS";
         if (!report || !report.ok) {
           if (dom.capScanBox) {
             dom.capScanBox.textContent = `สแกนไม่สำเร็จ: ${(report && report.message) || "กรุณาเชื่อมต่อ ELM327 ก่อนสแกน"}`;

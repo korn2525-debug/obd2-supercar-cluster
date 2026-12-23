@@ -140,6 +140,7 @@
     canWizardStatus: document.getElementById("canWizardStatus"),
     btnScanCapabilities: document.getElementById("btnScanCapabilities"),
     btnExportCapReport: document.getElementById("btnExportCapReport"),
+    btnShareCapReport: document.getElementById("btnShareCapReport"),
     capScanBox: document.getElementById("capScanBox"),
     tabTripA: document.getElementById("tabTripA"),
     tabTripB: document.getElementById("tabTripB"),

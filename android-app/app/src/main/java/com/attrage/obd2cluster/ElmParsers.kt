@@ -312,8 +312,39 @@ object ElmParsers {
             "0133" -> "$a kPa"
             "0142" -> if (b != null) String.format(Locale.US, "%.2fV", ((a * 256) + b) / 1000.0) else ""
             "0146" -> "${a - 40}°C"
+            "0149" -> String.format(Locale.US, "%.0f%%", (a * 100.0) / 255.0)
             "015C" -> "${a - 40}°C"
             else -> data.take(8)
         }
+    }
+
+    /**
+     * Classifies an active UDS/Mode-21 ECU probe response:
+     * - "OK" when positive response (61/62/41/50) is present
+     * - "ALIVE_NRC" when ECU replied with negative response 7F (proves ECU exists on bus)
+     * - "NONE" when NO DATA, ERROR, ?, or blank
+     */
+    fun classifyActiveProbeResponse(raw: String): String {
+        val clean = raw.uppercase(Locale.US).replace(Regex("\\s+"), " ").trim()
+        if (clean.isEmpty() ||
+            clean.contains("NO DATA") ||
+            clean.contains("ERROR") ||
+            clean.contains("UNABLE") ||
+            clean.contains("STOPPED") ||
+            clean == "?"
+        ) {
+            return "NONE"
+        }
+        val hex = clean.replace(Regex("[^0-9A-F]"), "")
+        if (hex.length < 4) return "NONE"
+        if (hex.contains("7F21") || hex.contains("7F22") || hex.contains("7F10")) {
+            return "ALIVE_NRC"
+        }
+        if (hex.startsWith("61") || hex.startsWith("62") || hex.startsWith("41") || hex.startsWith("50") ||
+            hex.contains("61") || hex.contains("62")
+        ) {
+            return "OK"
+        }
+        return "ALIVE_OTHER"
     }
 }

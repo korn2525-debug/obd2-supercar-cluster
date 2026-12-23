@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.5";
-  const APP_BUILD = 11;
+  const APP_VERSION = "5.2.6";
+  const APP_BUILD = 12;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -141,6 +141,7 @@
     "0142": "แรงดันไฟกล่อง ECU",
     "0145": "ตำแหน่งลิ้นเร่งสัมพัทธ์",
     "0146": "อุณหภูมิอากาศภายนอก (Ambient)",
+    "0149": "ตำแหน่งแป้นคันเร่ง (Pedal D)",
     "015C": "อุณหภูมิน้ำมันเครื่อง (Oil Temp)"
   };
 
@@ -187,17 +188,26 @@
         cvtKeys.forEach(k => lines.push(`  - ${k}: ${cvt[k]}`));
       }
       lines.push("");
+      lines.push("[3] MITSUBISHI BODY / ETACS ACTIVE PROBE (620/680/710/712/740/760):");
+      const etacs = capReport.etacsProbe && typeof capReport.etacsProbe === "object" ? capReport.etacsProbe : {};
+      const etacsKeys = Object.keys(etacs);
+      if (etacsKeys.length === 0) {
+        lines.push("  (ไม่ได้ทดสอบ)");
+      } else {
+        etacsKeys.forEach(k => lines.push(`  - ${k}: ${etacs[k]}`));
+      }
+      lines.push("");
       const ids = Array.isArray(capReport.canIds) ? capReport.canIds : [];
-      lines.push(`[3] PASSIVE CAN BUS CHECK (${ids.length} unique IDs, ${capReport.totalCanFrames || 0} frames, bufferFull=${Boolean(capReport.canBufferFull)}):`);
+      lines.push(`[4] PASSIVE CAN BUS CHECK (${ids.length} unique IDs, ${capReport.totalCanFrames || 0} frames, bufferFull=${Boolean(capReport.canBufferFull)}):`);
       lines.push(ids.length > 0 ? `  IDs: ${ids.join(", ")}` : "  (ไม่พบเฟรม CAN หรือ ELM327 ไม่รองรับ ATMA)");
     } else {
-      lines.push("(ยังไม่ได้รันสแกน OBD-II PID / CVT / CAN)");
+      lines.push("(ยังไม่ได้รันสแกน OBD-II PID / CVT / ETACS)");
     }
 
     const wf = wizardFindings && typeof wizardFindings === "object" ? wizardFindings : {};
     const wfKeys = Object.keys(wf);
     lines.push("");
-    lines.push(`[4] CAN COMPARE WIZARD FINDINGS (${wfKeys.length}):`);
+    lines.push(`[5] CAN COMPARE WIZARD FINDINGS (${wfKeys.length}):`);
     if (wfKeys.length === 0) {
       lines.push("  (ยังไม่ได้เทียบสัญญาณประตู/ไฟหน้า/ไฟเลี้ยว/เกียร์)");
     } else {
@@ -594,6 +604,10 @@
 
   function downloadTextFile(filename, content, mime) {
     try {
+      if (typeof window !== "undefined" && window.AndroidOBD && typeof window.AndroidOBD.saveTextFile === "function") {
+        const resStr = window.AndroidOBD.saveTextFile(filename, String(content || ""));
+        try { return JSON.parse(resStr || "{}"); } catch { return { ok: true, path: filename }; }
+      }
       const blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -603,7 +617,10 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {}
+      return { ok: true, path: filename };
+    } catch (e) {
+      return { ok: false, message: String((e && e.message) || e) };
+    }
   }
 
   const settings = loadSettings();

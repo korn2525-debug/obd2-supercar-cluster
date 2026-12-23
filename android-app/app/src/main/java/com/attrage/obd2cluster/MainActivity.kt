@@ -11,6 +11,7 @@ import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -26,8 +27,10 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -1138,6 +1141,63 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         @JavascriptInterface
         fun requestCapabilityScan() {
             elmClient.requestCapabilityScan()
+        }
+
+        @JavascriptInterface
+        fun saveTextFile(filename: String, content: String): String {
+            val safeName = filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "obd-report.txt" }
+            val mime = when {
+                safeName.endsWith(".json", ignoreCase = true) -> "application/json"
+                safeName.endsWith(".csv", ignoreCase = true) -> "text/csv"
+                else -> "text/plain"
+            }
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Cannot create Downloads entry")
+                    contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(content.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Cannot open Downloads stream")
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("path", "Downloads/$safeName")
+                    }.toString()
+                } else {
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                    val outFile = java.io.File(dir, safeName)
+                    outFile.writeText(content, Charsets.UTF_8)
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("path", outFile.absolutePath)
+                    }.toString()
+                }
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("message", e.message ?: "Save failed")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun shareTextReport(title: String, content: String) {
+            runOnUiThread {
+                try {
+                    suppressAutoMiniOnce = true
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "OBD2 Capability Report" })
+                        putExtra(Intent.EXTRA_TEXT, content)
+                    }
+                    startActivity(Intent.createChooser(sendIntent, title.ifBlank { "แชร์รายงาน OBD2" }))
+                } catch (_: Exception) {
+                }
+            }
         }
 
         @JavascriptInterface
