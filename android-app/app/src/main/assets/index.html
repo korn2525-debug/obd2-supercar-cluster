@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.0 - Track, Graph, Stealth, Overlay &amp; CAN Map (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.1 - Handbrake Guard, CAN Wizard &amp; Stealth (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.0</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.1</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -24,7 +24,8 @@
           <button type="button" class="btn btn-dark btn-turn" id="btnTurnLeft" title="ไฟเลี้ยวซ้าย">◀</button>
           <button type="button" class="btn btn-dark btn-turn" id="btnHazard" title="ไฟฉุกเฉิน">⚠ ฉุกเฉิน</button>
           <button type="button" class="btn btn-dark btn-turn" id="btnTurnRight" title="ไฟเลี้ยวขวา">▶</button>
-          <button type="button" class="btn btn-dark btn-turn" id="btnParkSummary" title="ดูการ์ดสรุปจอดรถและทดสอบเสียง">🅿 สรุปจอด</button>
+          <button type="button" class="btn btn-dark btn-turn" id="btnBrake" title="สถานะเบรกมือ (P)">🅿 เบรกมือ</button>
+          <button type="button" class="btn btn-dark btn-turn" id="btnParkSummary" title="ดูการ์ดสรุปจอดรถและทดสอบเสียง">🏁 สรุปจอด</button>
         </div>
       </div>
       <div class="mode-pills" id="driveModePills">
@@ -70,7 +71,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.0</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.1</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -142,7 +143,10 @@
           <span class="tt-icon" id="ttSpeed">⚠ SPD LIMIT</span>
           <span class="tt-icon" id="ttVolt">🔋 LOW BATT</span>
           <span class="tt-icon" id="ttService">🔧 SERVICE</span>
+          <span class="tt-icon" id="ttBrake">🅿 BRAKE</span>
         </div>
+
+        <div class="brake-alarm" id="brakeAlarmBanner">⚠ กรุณาปลดเบรกมือ! รถกำลังเคลื่อนที่</div>
 
         <div class="turn-pod left" id="turnLeftPod" title="ไฟเลี้ยวซ้าย (คลิกทดสอบ)">
           <svg viewBox="0 0 28 20"><polygon points="1,10 12,1 12,6 27,6 27,14 12,14 12,19"/></svg>
@@ -221,6 +225,7 @@
               <div class="fuel-item"><span class="fuel-lbl">INST</span><span class="fuel-val" id="instFuelVal">0.6</span><span class="fuel-unit" id="instFuelUnit">L/h</span></div>
               <div class="fuel-item"><span class="fuel-lbl">F.AVG</span><span class="fuel-val avg" id="avgFuelVal">--.-</span><span class="fuel-unit" id="avgFuelUnit">km/L</span></div>
             </div>
+            <span class="idle-pill" id="idleWatchPill" style="display:none;">🅿 IDLE 00:00 • 0.00L</span>
           </div>
         </div>
 
@@ -403,6 +408,18 @@
             <span>จับจังหวะดับเครื่องอัตโนมัติ (เมื่อ RPM=0 และไฟลดลงต่ำกว่า 13.0V)</span>
           </label>
           <label class="form-check">
+            <input type="checkbox" id="setBrakeAutoPark" />
+            <span>เปิดสรุปทริปทันทีเมื่อรถจอดสนิทและดึงเบรกมือ</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setBrakeForgetAlert" />
+            <span>เตือนเมื่อจอดหรือดับเครื่องโดยยังไม่ได้ดึงเบรกมือ</span>
+          </label>
+          <label class="form-check">
+            <input type="checkbox" id="setParkOnlyLock" />
+            <span>ล็อกเมนูตั้งค่า &amp; OBD2 ขณะรถวิ่ง (&gt;15 km/h จนกว่าจะจอดหรือดึงเบรกมือ)</span>
+          </label>
+          <label class="form-check">
             <input type="checkbox" id="setSwipeSwitch" />
             <span>ปัดนิ้วซ้าย-ขวาบนหน้าปัดเพื่อสลับมุมมอง</span>
           </label>
@@ -459,7 +476,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.0 (Build 4)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.1 (Build 5)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -565,17 +582,29 @@
             </label>
           </div>
           <div class="can-map-grid">
-            <div class="form-field"><label for="canTurnId">Turn CAN ID (Hex)</label><input type="text" id="canTurnId" maxlength="8" placeholder="218"/></div>
-            <div class="form-field"><label for="canTurnByte">Byte Index (0–7)</label><input type="number" id="canTurnByte" min="0" max="7" value="1"/></div>
-            <div class="form-field"><label for="canGearId">Gear CAN ID (Hex)</label><input type="text" id="canGearId" maxlength="8" placeholder="312"/></div>
+            <div class="form-field"><label for="canTurnId">Turn CAN ID</label><input type="text" id="canTurnId" maxlength="8" placeholder="218"/></div>
+            <div class="form-field"><label for="canTurnByte">Turn Byte (0–7)</label><input type="number" id="canTurnByte" min="0" max="7" value="1"/></div>
+            <div class="form-field"><label for="canGearId">Gear CAN ID</label><input type="text" id="canGearId" maxlength="8" placeholder="312"/></div>
             <div class="form-field"><label for="canLeftMask">Left Mask (Hex)</label><input type="text" id="canLeftMask" maxlength="2" placeholder="01"/></div>
             <div class="form-field"><label for="canRightMask">Right Mask (Hex)</label><input type="text" id="canRightMask" maxlength="2" placeholder="02"/></div>
             <div class="form-field"><label for="canGearByte">Gear Byte (0–7)</label><input type="number" id="canGearByte" min="0" max="7" value="0"/></div>
+            <div class="form-field"><label for="canBrakeId">Brake CAN ID (P)</label><input type="text" id="canBrakeId" maxlength="8" placeholder="3A0"/></div>
+            <div class="form-field"><label for="canBrakeByte">Brake Byte (0–7)</label><input type="number" id="canBrakeByte" min="0" max="7" value="2"/></div>
+            <div class="form-field"><label for="canBrakeMask">Brake Mask (Hex)</label><input type="text" id="canBrakeMask" maxlength="2" placeholder="04"/></div>
           </div>
           <div class="obd-row">
             <button type="button" class="btn btn-accent" id="btnSaveCanMap">💾 บันทึก CAN Map</button>
-            <button type="button" class="btn btn-dark" id="btnTestCanMap">🧪 ทดสอบถอดรหัสเฟรม</button>
+            <button type="button" class="btn btn-dark" id="btnTestCanMap">🧪 ทดสอบถอดรหัส</button>
             <span class="obd-status-sub" id="canMapStatus">ยังไม่เปิดถอดรหัสสด</span>
+          </div>
+          <div class="obd-row" style="border-top:1px solid #1e293b; padding-top:6px;">
+            <select id="canWizardTarget" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:7px;padding:5px 8px;font-size:12px;">
+              <option value="brake">เทียบหา CAN ID: เบรกมือ (P)</option>
+              <option value="turnL">เทียบหา CAN ID: ไฟเลี้ยวซ้าย</option>
+              <option value="turnR">เทียบหา CAN ID: ไฟเลี้ยวขวา</option>
+            </select>
+            <button type="button" class="btn btn-dark" id="btnStartCanWizard">🔎 ขั้น 1/2: เก็บค่าปกติ</button>
+            <span class="obd-status-sub" id="canWizardStatus">ช่วยเทียบหาบิตเปลี่ยนค่าอัตโนมัติ</span>
           </div>
         </div>
       </div>

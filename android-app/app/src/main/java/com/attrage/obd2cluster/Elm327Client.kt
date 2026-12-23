@@ -33,11 +33,13 @@ class Elm327Client(
         fun onCanFrames(frames: JSONArray)
         fun onVehicleInfo(info: JSONObject)
         fun onFreezeFrame(info: JSONObject)
+        fun onCanSnapshot(tag: String, frames: JSONArray)
     }
 
     private val sessionGen = AtomicLong(0L)
     private val pendingDtcAction = AtomicReference<String?>(null)
     private val pendingVinRequest = AtomicBoolean(false)
+    private val pendingSnapshotTag = AtomicReference<String?>(null)
     private val snifferActive = AtomicBoolean(false)
     private val snifferFilter = AtomicReference("")
     private val pollingMode = AtomicReference("normal")
@@ -50,6 +52,9 @@ class Elm327Client(
     @Volatile private var canRightMask = 0x02
     @Volatile private var canGearId = ""
     @Volatile private var canGearByte = 0
+    @Volatile private var canBrakeId = ""
+    @Volatile private var canBrakeByte = 2
+    @Volatile private var canBrakeMask = 0x04
 
     @Volatile
     private var activeCloseable: Closeable? = null
@@ -94,6 +99,10 @@ class Elm327Client(
         pendingVinRequest.set(true)
     }
 
+    fun captureCanSnapshot(tag: String) {
+        pendingSnapshotTag.set(tag.trim().ifEmpty { "snap" })
+    }
+
     fun setPollingMode(mode: String) {
         val norm = when (mode.lowercase(Locale.US)) {
             "fast" -> "fast"
@@ -115,6 +124,9 @@ class Elm327Client(
             canRightMask = obj.optString("rightMask", "02").toIntOrNull(16) ?: 0x02
             canGearId = obj.optString("gearId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
             canGearByte = obj.optInt("gearByte", 0).coerceIn(0, 7)
+            canBrakeId = obj.optString("brakeId", "").trim().uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+            canBrakeByte = obj.optInt("brakeByte", 2).coerceIn(0, 7)
+            canBrakeMask = obj.optString("brakeMask", "04").toIntOrNull(16) ?: 0x04
         } catch (_: Exception) {
         }
     }
@@ -310,6 +322,12 @@ class Elm327Client(
                 continue
             }
 
+            val snapTag = pendingSnapshotTag.getAndSet(null)
+            if (snapTag != null) {
+                val snapFrames = captureSnapshotBurst(gen, input, output, 1600L)
+                listener.onCanSnapshot(snapTag, snapFrames)
+            }
+
             if (pollingDirty.getAndSet(false)) {
                 applyPollingTiming(input, output, pollingMode.get())
             }
@@ -361,6 +379,9 @@ class Elm327Client(
 
             if (canDecodeEnabled && canTurnId.isNotEmpty() && cycle % 4 == 0) {
                 peekCanSignals(input, output, canTurnId, payload)
+            }
+            if (canDecodeEnabled && canBrakeId.isNotEmpty() && canBrakeId != canTurnId && cycle % 4 == 2) {
+                peekCanSignals(input, output, canBrakeId, payload)
             }
             cycle++
 
@@ -684,7 +705,7 @@ class Elm327Client(
 
             if (matchedLine != null) {
                 val tokens = matchedLine.split(Regex("\\s+")).filter { it.isNotEmpty() }
-                if (tokens.size > 1 + canTurnByte) {
+                if (targetId == canTurnId && tokens.size > 1 + canTurnByte) {
                     val bVal = tokens[1 + canTurnByte].toIntOrNull(16)
                     if (bVal != null) {
                         val lOn = (bVal and canLeftMask) != 0
@@ -694,9 +715,67 @@ class Elm327Client(
                         payload.put("hazard", lOn && rOn)
                     }
                 }
+                if (targetId == canBrakeId && tokens.size > 1 + canBrakeByte) {
+                    val bVal = tokens[1 + canBrakeByte].toIntOrNull(16)
+                    if (bVal != null) {
+                        payload.put("handbrake", (bVal and canBrakeMask) != 0)
+                    }
+                }
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun captureSnapshotBurst(
+        gen: Long,
+        input: InputStream,
+        output: OutputStream,
+        durationMs: Long
+    ): JSONArray {
+        val frames = JSONArray()
+        try {
+            sendCommand(input, output, "ATH1", 400L)
+            sendCommand(input, output, "ATS1", 400L)
+            while (input.available() > 0) input.read()
+            output.write("ATMA\r".toByteArray(Charsets.US_ASCII))
+            output.flush()
+
+            val sb = StringBuilder()
+            val buf = ByteArray(512)
+            val deadline = System.currentTimeMillis() + durationMs
+            while (sessionGen.get() == gen && System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted) {
+                val avail = input.available()
+                if (avail > 0) {
+                    val n = input.read(buf, 0, minOf(avail, buf.size))
+                    if (n <= 0) break
+                    val chunk = String(buf, 0, n, Charsets.US_ASCII)
+                    for (ch in chunk) {
+                        if (ch == '\r' || ch == '\n' || ch == '>') {
+                            val ln = sb.toString().trim().uppercase(Locale.US)
+                            sb.setLength(0)
+                            if (ln.isNotEmpty() && ln != "ATMA" && ln != "OK" &&
+                                !ln.contains("BUFFER FULL") && !ln.contains("STOPPED")
+                            ) {
+                                frames.put(ln)
+                            }
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                } else {
+                    Thread.sleep(15L)
+                }
+            }
+            output.write("\r".toByteArray(Charsets.US_ASCII))
+            output.flush()
+            Thread.sleep(45L)
+            sendCommand(input, output, "ATPC", 350L)
+            sendCommand(input, output, "ATH0", 350L)
+            sendCommand(input, output, "ATS0", 350L)
+            sendCommand(input, output, "ATL0", 350L)
+        } catch (_: Exception) {
+        }
+        return frames
     }
 
     private fun parseVoltInto(raw: String, out: JSONObject) {

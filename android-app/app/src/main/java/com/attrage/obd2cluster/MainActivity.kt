@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
     @Volatile private var latestVolt = 13.8
     @Volatile private var latestTurnLeft = false
     @Volatile private var latestTurnRight = false
+    @Volatile private var latestHandbrake = false
     @Volatile private var speedCalPct = 0.0
     @Volatile private var gearMode = "cvt"
     @Volatile private var ectPreWarn = 95
@@ -275,9 +276,16 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         if (data.has("volt")) latestVolt = data.optDouble("volt", latestVolt)
         if (data.has("turnLeft")) latestTurnLeft = data.optBoolean("turnLeft", false)
         if (data.has("turnRight")) latestTurnRight = data.optBoolean("turnRight", false)
-        val hazard = data.optBoolean("hazard", false)
-        val tL = latestTurnLeft || hazard
-        val tR = latestTurnRight || hazard
+        if (data.has("handbrake")) latestHandbrake = data.optBoolean("handbrake", false)
+        if (data.optBoolean("hazard", false)) {
+            latestTurnLeft = true
+            latestTurnRight = true
+        }
+        pushOverlayTelemetry()
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onTelemetry($data)")
+    }
+
+    private fun pushOverlayTelemetry() {
         val gearTxt = when {
             latestSpeed == 0 -> "GEAR P"
             gearMode == "cvt" -> "GEAR D"
@@ -293,8 +301,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
             latestEct < 70 -> "cold"
             else -> "normal"
         }
-        OverlayHudService.activeInstance?.updateTelemetry(latestSpeed, gearTxt, latestRpm, latestEct, ectStage, latestVolt, tL, tR)
-        evalJs("window.OBD2Cluster && window.OBD2Cluster.onTelemetry($data)")
+        OverlayHudService.activeInstance?.updateTelemetry(
+            latestSpeed, gearTxt, latestRpm, latestEct, ectStage, latestVolt,
+            latestTurnLeft, latestTurnRight, latestHandbrake
+        )
     }
 
     override fun onStatus(status: JSONObject) {
@@ -315,6 +325,10 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
 
     override fun onFreezeFrame(info: JSONObject) {
         evalJs("window.OBD2Cluster && window.OBD2Cluster.onFreezeFrame($info)")
+    }
+
+    override fun onCanSnapshot(tag: String, frames: JSONArray) {
+        evalJs("window.OBD2Cluster && window.OBD2Cluster.onCanSnapshot(${JSONObject.quote(tag)}, $frames)")
     }
 
     private fun requestAudioDuck() {
@@ -538,6 +552,17 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         @JavascriptInterface
         fun setCanMapConfig(jsonStr: String) {
             elmClient.setCanMapConfig(jsonStr)
+        }
+
+        @JavascriptInterface
+        fun captureCanSnapshot(tag: String) {
+            elmClient.captureCanSnapshot(tag)
+        }
+
+        @JavascriptInterface
+        fun setManualHandbrake(active: Boolean) {
+            latestHandbrake = active
+            pushOverlayTelemetry()
         }
 
         @JavascriptInterface

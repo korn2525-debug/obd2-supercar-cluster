@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.0";
-  const APP_BUILD = 4;
+  const APP_VERSION = "5.1";
+  const APP_BUILD = 5;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -28,7 +28,10 @@
     leftMask: "01",
     rightMask: "02",
     gearId: "312",
-    gearByte: 0
+    gearByte: 0,
+    brakeId: "3A0",
+    brakeByte: 2,
+    brakeMask: "04"
   };
 
   const DEFAULT_SETTINGS = {
@@ -59,6 +62,9 @@
     swipeSwitch: true,
     swcEnabled: true,
     crankingAlertV: 9.6,
+    brakeAutoPark: true,
+    brakeForgetAlert: true,
+    parkOnlyLock: false,
     bootAutoLaunch: false,
     useSystemOverlay: true,
     bootTitle: "MITSUBISHI ATTRAGE",
@@ -157,7 +163,10 @@
       leftMask: cleanHex(m.leftMask, 2, DEFAULT_CAN_MAP.leftMask),
       rightMask: cleanHex(m.rightMask, 2, DEFAULT_CAN_MAP.rightMask),
       gearId: cleanHex(m.gearId, 8, DEFAULT_CAN_MAP.gearId),
-      gearByte: Math.round(clamp(m.gearByte, 0, 7, DEFAULT_CAN_MAP.gearByte))
+      gearByte: Math.round(clamp(m.gearByte, 0, 7, DEFAULT_CAN_MAP.gearByte)),
+      brakeId: cleanHex(m.brakeId, 8, DEFAULT_CAN_MAP.brakeId),
+      brakeByte: Math.round(clamp(m.brakeByte, 0, 7, DEFAULT_CAN_MAP.brakeByte)),
+      brakeMask: cleanHex(m.brakeMask, 2, DEFAULT_CAN_MAP.brakeMask)
     };
   }
 
@@ -196,6 +205,9 @@
       swipeSwitch: typeof p.swipeSwitch === "boolean" ? p.swipeSwitch : DEFAULT_SETTINGS.swipeSwitch,
       swcEnabled: typeof p.swcEnabled === "boolean" ? p.swcEnabled : DEFAULT_SETTINGS.swcEnabled,
       crankingAlertV: clamp(p.crankingAlertV, 8.5, 11.5, DEFAULT_SETTINGS.crankingAlertV),
+      brakeAutoPark: typeof p.brakeAutoPark === "boolean" ? p.brakeAutoPark : DEFAULT_SETTINGS.brakeAutoPark,
+      brakeForgetAlert: typeof p.brakeForgetAlert === "boolean" ? p.brakeForgetAlert : DEFAULT_SETTINGS.brakeForgetAlert,
+      parkOnlyLock: typeof p.parkOnlyLock === "boolean" ? p.parkOnlyLock : DEFAULT_SETTINGS.parkOnlyLock,
       bootAutoLaunch: typeof p.bootAutoLaunch === "boolean" ? p.bootAutoLaunch : DEFAULT_SETTINGS.bootAutoLaunch,
       useSystemOverlay: typeof p.useSystemOverlay === "boolean" ? p.useSystemOverlay : DEFAULT_SETTINGS.useSystemOverlay,
       bootTitle: typeof p.bootTitle === "string" && p.bootTitle.trim() ? p.bootTitle.trim().slice(0, 28) : DEFAULT_SETTINGS.bootTitle,
@@ -359,7 +371,58 @@
       res.gearByteHex = dataBytes[map.gearByte];
       matched = true;
     }
+    if (map.brakeId && id === map.brakeId && map.brakeByte < dataBytes.length) {
+      const bVal = parseInt(dataBytes[map.brakeByte], 16);
+      const bMask = parseInt(map.brakeMask, 16) || 0x04;
+      if (Number.isFinite(bVal)) {
+        res.handbrake = (bVal & bMask) !== 0;
+        matched = true;
+      }
+    }
     return matched ? res : null;
+  }
+
+  function diffCanSnapshots(baseLines, activeLines) {
+    const parseSet = lines => {
+      const byId = {};
+      (Array.isArray(lines) ? lines : []).forEach(ln => {
+        const toks = String(ln || "").trim().toUpperCase().split(/\s+/).filter(Boolean);
+        if (toks.length < 2) return;
+        const id = toks[0];
+        if (!byId[id]) byId[id] = [];
+        byId[id].push(toks.slice(1).map(h => parseInt(h, 16) || 0));
+      });
+      return byId;
+    };
+    const baseMap = parseSet(baseLines);
+    const activeMap = parseSet(activeLines);
+    const candidates = [];
+
+    Object.keys(activeMap).forEach(id => {
+      const actFrames = activeMap[id];
+      const baseFrames = baseMap[id] || [];
+      if (actFrames.length === 0) return;
+      const maxBytes = Math.min(8, actFrames[0].length);
+      for (let bi = 0; bi < maxBytes; bi++) {
+        for (let bit = 0; bit < 8; bit++) {
+          const mask = 1 << bit;
+          const baseHigh = baseFrames.filter(f => bi < f.length && (f[bi] & mask) !== 0).length;
+          const actHigh = actFrames.filter(f => bi < f.length && (f[bi] & mask) !== 0).length;
+          if (baseHigh === 0 && actHigh >= Math.max(1, Math.floor(actFrames.length / 2))) {
+            candidates.push({
+              id,
+              byteIdx: bi,
+              maskHex: mask.toString(16).toUpperCase().padStart(2, "0"),
+              hits: actHigh,
+              total: actFrames.length
+            });
+          }
+        }
+      }
+    });
+
+    candidates.sort((a, b) => (b.hits / b.total) - (a.hits / a.total) || b.hits - a.hits);
+    return candidates;
   }
 
   function downloadTextFile(filename, content, mime) {
@@ -417,6 +480,7 @@
     estimateFuelLph,
     parseElmPidResponse,
     evaluateCanFrame,
+    diffCanSnapshots,
     downloadTextFile,
     settings,
     telemetry,

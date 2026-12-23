@@ -29,6 +29,7 @@ class OverlayHudService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private lateinit var tvGear: TextView
+    private lateinit var tvBrake: TextView
     private lateinit var tvSpeed: TextView
     private lateinit var tvRpm: TextView
     private lateinit var tvEct: TextView
@@ -90,7 +91,15 @@ class OverlayHudService : Service() {
             setTextColor(Color.parseColor("#E2B857"))
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, dp(8), 0)
+            setPadding(0, 0, dp(6), 0)
+        }
+
+        tvBrake = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#FF2D20"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dp(6), 0)
         }
 
         tvTurn = TextView(this).apply {
@@ -127,6 +136,7 @@ class OverlayHudService : Service() {
         }
 
         topRow.addView(tvGear)
+        topRow.addView(tvBrake)
         topRow.addView(tvTurn)
         topRow.addView(btnExpand)
         topRow.addView(btnClose)
@@ -257,12 +267,19 @@ class OverlayHudService : Service() {
         ectStage: String,
         volt: Double,
         turnLeft: Boolean,
-        turnRight: Boolean
+        turnRight: Boolean,
+        handbrake: Boolean = false
     ) {
         mainHandler.post {
             if (rootView == null) return@post
             tvSpeed.text = speed.toString()
             tvGear.text = gear
+            if (handbrake) {
+                tvBrake.text = if (speed >= 5) "⚠ (P)!!" else "(P)"
+                tvBrake.setTextColor(Color.parseColor("#FF2D20"))
+            } else {
+                tvBrake.text = ""
+            }
             tvRpm.text = "$rpm RPM"
             tvEct.text = "ECT ${ect}°C"
             tvEct.setTextColor(

@@ -11,8 +11,8 @@ android {
         applicationId = "com.attrage.obd2cluster"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "5.0"
+        versionCode = 5
+        versionName = "5.1"
     }
 
     signingConfigs {

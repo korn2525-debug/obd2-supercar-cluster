@@ -14,6 +14,8 @@
   const sniffLines = [];
   let gpsWatchId = null;
   let otaLatestUrl = "";
+  let wizardStep = "idle";
+  let wizardBaseFrames = [];
 
   function compareSemver(a, b) {
     const pa = String(a || "").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
@@ -96,7 +98,7 @@
         sniffLines.push(l);
         if (C.settings.canMap && C.settings.canMap.enabled) {
           const decoded = C.evaluateCanFrame(l, C.settings.canMap);
-          if (decoded && (typeof decoded.turnLeft === "boolean" || typeof decoded.turnRight === "boolean")) {
+          if (decoded && (typeof decoded.turnLeft === "boolean" || typeof decoded.turnRight === "boolean" || typeof decoded.handbrake === "boolean")) {
             hooks.onTelemetry(decoded);
           }
         }
@@ -154,10 +156,14 @@
       dom.canRightMask.value = m.rightMask;
       dom.canGearId.value = m.gearId;
       dom.canGearByte.value = String(m.gearByte);
-      dom.canMapStatus.textContent = m.enabled ? `กำลังถอดรหัส CAN ID ${m.turnId} สด` : "ยังไม่เปิดถอดรหัสสด";
+      dom.canBrakeId.value = m.brakeId;
+      dom.canBrakeByte.value = String(m.brakeByte);
+      dom.canBrakeMask.value = m.brakeMask;
+      dom.canMapStatus.textContent = m.enabled ? `กำลังถอดรหัส Turn:${m.turnId} • Brake:${m.brakeId} สด` : "ยังไม่เปิดถอดรหัสสด";
     }
 
     function openObdModal() {
+      if (hooks.canOpenModal && !hooks.canOpenModal("OBD2 / CAN")) return;
       const android = hasAndroidObd();
       dom.obdAndroidPanel.style.display = android ? "flex" : "none";
       dom.obdBrowserPanel.style.display = android ? "none" : "flex";
@@ -301,7 +307,10 @@
         leftMask: dom.canLeftMask.value,
         rightMask: dom.canRightMask.value,
         gearId: dom.canGearId.value,
-        gearByte: dom.canGearByte.value
+        gearByte: dom.canGearByte.value,
+        brakeId: dom.canBrakeId.value,
+        brakeByte: dom.canBrakeByte.value,
+        brakeMask: dom.canBrakeMask.value
       });
       C.saveJson(C.SETTINGS_KEY, C.settings);
       syncCanMapUi();
@@ -318,16 +327,84 @@
         leftMask: dom.canLeftMask.value,
         rightMask: dom.canRightMask.value,
         gearId: dom.canGearId.value,
-        gearByte: dom.canGearByte.value
+        gearByte: dom.canGearByte.value,
+        brakeId: dom.canBrakeId.value,
+        brakeByte: dom.canBrakeByte.value,
+        brakeMask: dom.canBrakeMask.value
       });
-      const bytes = ["00", "00", "00", "00", "00", "00", "00", "00"];
-      bytes[tempMap.turnByte] = tempMap.leftMask;
-      const sampleLine = `${tempMap.turnId} ${bytes.join(" ")}`;
-      const decoded = C.evaluateCanFrame(sampleLine, tempMap);
-      dom.canMapStatus.textContent = decoded
-        ? `ทดสอบ [${sampleLine}] → L:${decoded.turnLeft} R:${decoded.turnRight}`
-        : `ทดสอบ [${sampleLine}] → ไม่ตรงกฎ`;
-      if (decoded && hooks.onCanTestSignal) hooks.onCanTestSignal(decoded);
+      const turnBytes = ["00", "00", "00", "00", "00", "00", "00", "00"];
+      turnBytes[tempMap.turnByte] = tempMap.leftMask;
+      const turnLine = `${tempMap.turnId} ${turnBytes.join(" ")}`;
+      const brakeBytes = ["00", "00", "00", "00", "00", "00", "00", "00"];
+      brakeBytes[tempMap.brakeByte] = tempMap.brakeMask;
+      const brakeLine = `${tempMap.brakeId} ${brakeBytes.join(" ")}`;
+
+      const decTurn = C.evaluateCanFrame(turnLine, tempMap) || {};
+      const decBrake = C.evaluateCanFrame(brakeLine, tempMap) || {};
+      const combined = { ...decTurn, ...decBrake };
+      dom.canMapStatus.textContent = `ทดสอบ [${tempMap.turnId}/${tempMap.brakeId}] → L:${Boolean(combined.turnLeft)} R:${Boolean(combined.turnRight)} P:${Boolean(combined.handbrake)}`;
+      if (hooks.onCanTestSignal) hooks.onCanTestSignal(combined);
+    };
+
+    function applyWizardCandidates(candidates) {
+      if (!candidates || candidates.length === 0) {
+        dom.canWizardStatus.textContent = "ไม่พบบิตที่เปลี่ยนค่าชัด — ลองสแกนใหม่อีกครั้ง";
+        return;
+      }
+      const best = candidates[0];
+      const tgt = dom.canWizardTarget.value;
+      if (tgt === "brake") {
+        dom.canBrakeId.value = best.id;
+        dom.canBrakeByte.value = String(best.byteIdx);
+        dom.canBrakeMask.value = best.maskHex;
+      } else if (tgt === "turnL") {
+        dom.canTurnId.value = best.id;
+        dom.canTurnByte.value = String(best.byteIdx);
+        dom.canLeftMask.value = best.maskHex;
+      } else if (tgt === "turnR") {
+        dom.canTurnId.value = best.id;
+        dom.canTurnByte.value = String(best.byteIdx);
+        dom.canRightMask.value = best.maskHex;
+      }
+      dom.canMapEnabled.checked = true;
+      dom.btnSaveCanMap.click();
+      dom.canWizardStatus.textContent = `สำเร็จ! พบ ID ${best.id} Byte ${best.byteIdx} Mask ${best.maskHex} (บันทึกแล้ว)`;
+    }
+
+    function synthesizeDemoSnapshot(tag) {
+      const tgt = dom.canWizardTarget.value;
+      const activeByte = tag === "active"
+        ? (tgt === "brake" ? "04" : (tgt === "turnL" ? "01" : "02"))
+        : "00";
+      const rows = [
+        `312 0D 40 00 28 00 00 12 80`,
+        tgt === "brake" ? `3A0 00 00 ${activeByte} 00 10 00 00 00` : `218 00 ${activeByte} 10 00 4A 00 00 00`,
+        tgt === "brake" ? `3A0 00 00 ${activeByte} 00 10 00 00 00` : `218 00 ${activeByte} 10 00 4A 00 00 00`
+      ];
+      return rows;
+    }
+
+    dom.btnStartCanWizard.onclick = () => {
+      stopCanSniffer();
+      if (wizardStep === "idle") {
+        wizardStep = "capturing_base";
+        dom.btnStartCanWizard.textContent = "⏳ กำลังเก็บค่าปกติ...";
+        dom.canWizardStatus.textContent = "ขั้น 1/2: ปล่อยเบรกมือ / ปิดไฟเลี้ยว (กำลังบันทึก Baseline)";
+        if (hasAndroidObd() && typeof window.AndroidOBD.captureCanSnapshot === "function") {
+          window.AndroidOBD.captureCanSnapshot("base");
+        } else {
+          setTimeout(() => window.OBD2Cluster.onCanSnapshot("base", synthesizeDemoSnapshot("base")), 220);
+        }
+      } else if (wizardStep === "wait_active") {
+        wizardStep = "capturing_active";
+        dom.btnStartCanWizard.textContent = "⏳ กำลังเทียบค่า...";
+        dom.canWizardStatus.textContent = "ขั้น 2/2: กำลังจับเฟรมเทียบกับค่าปกติ...";
+        if (hasAndroidObd() && typeof window.AndroidOBD.captureCanSnapshot === "function") {
+          window.AndroidOBD.captureCanSnapshot("active");
+        } else {
+          setTimeout(() => window.OBD2Cluster.onCanSnapshot("active", synthesizeDemoSnapshot("active")), 220);
+        }
+      }
     };
 
     dom.btnStartSniff.onclick = startCanSniffer;
@@ -557,6 +634,22 @@
       },
       onHardwareKey(keyName) {
         if (hooks.onHardwareKey) hooks.onHardwareKey(keyName);
+      },
+      onCanSnapshot(tag, frames) {
+        const list = Array.isArray(frames) ? frames : [];
+        if (tag === "base") {
+          wizardBaseFrames = list;
+          wizardStep = "wait_active";
+          dom.btnStartCanWizard.className = "btn btn-accent";
+          dom.btnStartCanWizard.textContent = "👉 ขั้น 2/2: ดึง/เปิดค้างแล้วกด";
+          dom.canWizardStatus.textContent = `เก็บปกติแล้ว ${list.length} เฟรม — ดึงเบรกมือหรือเปิดไฟค้างแล้วกดปุ่มอีกครั้ง`;
+        } else if (tag === "active") {
+          wizardStep = "idle";
+          dom.btnStartCanWizard.className = "btn btn-dark";
+          dom.btnStartCanWizard.textContent = "🔎 ขั้น 1/2: เก็บค่าปกติ";
+          const cands = C.diffCanSnapshots(wizardBaseFrames, list);
+          applyWizardCandidates(cands);
+        }
       },
       onCanFrames(lines) {
         appendSniffLines(Array.isArray(lines) ? lines : [String(lines || "")]);

@@ -66,7 +66,10 @@
     btnTurnLeft: document.getElementById("btnTurnLeft"),
     btnHazard: document.getElementById("btnHazard"),
     btnTurnRight: document.getElementById("btnTurnRight"),
+    btnBrake: document.getElementById("btnBrake"),
     btnParkSummary: document.getElementById("btnParkSummary"),
+    brakeAlarmBanner: document.getElementById("brakeAlarmBanner"),
+    idleWatchPill: document.getElementById("idleWatchPill"),
     turnLeftPod: document.getElementById("turnLeftPod"),
     turnRightPod: document.getElementById("turnRightPod"),
     tripSummaryCard: document.getElementById("tripSummaryCard"),
@@ -123,6 +126,12 @@
     btnSaveCanMap: document.getElementById("btnSaveCanMap"),
     btnTestCanMap: document.getElementById("btnTestCanMap"),
     canMapStatus: document.getElementById("canMapStatus"),
+    canBrakeId: document.getElementById("canBrakeId"),
+    canBrakeByte: document.getElementById("canBrakeByte"),
+    canBrakeMask: document.getElementById("canBrakeMask"),
+    canWizardTarget: document.getElementById("canWizardTarget"),
+    btnStartCanWizard: document.getElementById("btnStartCanWizard"),
+    canWizardStatus: document.getElementById("canWizardStatus"),
     tabTripA: document.getElementById("tabTripA"),
     tabTripB: document.getElementById("tabTripB"),
     btnResetTrip: document.getElementById("btnResetTrip"),
@@ -178,6 +187,7 @@
     ttSpeed: document.getElementById("ttSpeed"),
     ttVolt: document.getElementById("ttVolt"),
     ttService: document.getElementById("ttService"),
+    ttBrake: document.getElementById("ttBrake"),
     modal: document.getElementById("settingsModal"),
     settingsTabs: document.getElementById("settingsTabs"),
     setBootTitle: document.getElementById("setBootTitle"),
@@ -205,6 +215,9 @@
     setWarmupReady: document.getElementById("setWarmupReady"),
     setAudioDuck: document.getElementById("setAudioDuck"),
     setAutoIgnitionOff: document.getElementById("setAutoIgnitionOff"),
+    setBrakeAutoPark: document.getElementById("setBrakeAutoPark"),
+    setBrakeForgetAlert: document.getElementById("setBrakeForgetAlert"),
+    setParkOnlyLock: document.getElementById("setParkOnlyLock"),
     setSwipeSwitch: document.getElementById("setSwipeSwitch"),
     setSwcEnabled: document.getElementById("setSwcEnabled"),
     setPersistPeak: document.getElementById("setPersistPeak"),
@@ -444,6 +457,44 @@
   dom.turnLeftPod.onclick = () => toggleTurnMode("left");
   dom.turnRightPod.onclick = () => toggleTurnMode("right");
 
+  let handbrakeActive = false;
+  let brakeAlarmHoldSec = 0, lastBrakeBeep = -99999, brakeSpokenThisHold = false;
+  let brakeParkHoldSec = 0;
+  const idleWatch = { sec: 0, fuelL: 0, longWarned: false };
+
+  function syncBrakeButton() {
+    dom.btnBrake.className = "btn btn-turn " + (handbrakeActive ? "btn-brake-on" : "btn-dark");
+    dom.btnBrake.textContent = handbrakeActive ? "🅿 เบรกมือ: ดึง" : "🅿 เบรกมือ";
+  }
+
+  function setHandbrakeState(active) {
+    const next = Boolean(active);
+    if (handbrakeActive === next) return;
+    handbrakeActive = next;
+    if (!handbrakeActive) {
+      brakeAlarmHoldSec = 0;
+      brakeSpokenThisHold = false;
+      brakeParkHoldSec = 0;
+    }
+    syncBrakeButton();
+    if (typeof window.AndroidOBD === "object" && window.AndroidOBD && typeof window.AndroidOBD.setManualHandbrake === "function") {
+      try { window.AndroidOBD.setManualHandbrake(handbrakeActive); } catch {}
+    }
+  }
+  dom.btnBrake.onclick = () => setHandbrakeState(!handbrakeActive);
+  dom.ttBrake.style.cursor = "pointer";
+  dom.ttBrake.onclick = () => setHandbrakeState(!handbrakeActive);
+
+  function checkSafetyGate(label) {
+    const spd = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
+    if (settings.parkOnlyLock && spd > 15 && !handbrakeActive) {
+      showToastMessage(`🔒 ล็อก${label}ขณะขับ (${spd} km/h) — กรุณาจอดรถหรือดึงเบรกมือก่อน`);
+      C.audio.playBeep(520, 0.14, 0.08);
+      return false;
+    }
+    return true;
+  }
+
   const driveMonitor = {
     hasDriven: false,
     stationarySec: 0,
@@ -569,6 +620,13 @@
     if ((reason === "shutdown" || reason === "manual") && isLiveObd) {
       alerts.push("🔌 หากจอดหลายวัน แนะนำถอดหัวอ่าน ELM327 เพื่อกันไฟแบตเตอรี่หมด");
     }
+    if (settings.brakeForgetAlert && !handbrakeActive && (reason === "park" || reason === "shutdown" || reason === "manual")) {
+      alerts.push("🅿 ยังไม่ได้ดึงเบรกมือ — ดึงเบรกมือเพื่อความปลอดภัยกันรถไหล");
+      spokenAlerts.push("อย่าลืมดึงเบรกมือด้วยนะครับ");
+    }
+    if (idleWatch.sec >= 5) {
+      alerts.push(`⏱ จอดติดเครื่องสะสม ${formatDriveTime(idleWatch.sec)} (ใช้เชื้อเพลิง ${idleWatch.fuelL.toFixed(2)} L)`);
+    }
 
     let speech = "";
     if (settings.voiceMode === "alerts") {
@@ -606,7 +664,9 @@
 
   function openTripSummary(reason) {
     const rep = buildSummaryReport(reason);
-    dom.summaryTitle.textContent = reason === "shutdown" ? "⏻ ดับเครื่องยนต์แล้ว • สรุปทริป" : "🅿 จอดรถเรียบร้อย • สรุปทริป";
+    dom.summaryTitle.textContent = reason === "shutdown"
+      ? "⏻ ดับเครื่องยนต์แล้ว • สรุปทริป"
+      : (reason === "brake" ? "🅿 ดึงเบรกมือจอดแล้ว • สรุปทริป" : "🅿 จอดรถเรียบร้อย • สรุปทริป");
     dom.summaryVoiceBadge.textContent = getSummaryVoiceBadgeLabel();
     dom.sumDist.textContent = rep.distStr;
     dom.sumTime.textContent = rep.timeStr;
@@ -778,14 +838,62 @@
         driveMonitor.parkShownForTrip = false;
         driveMonitor.shutdownShown = false;
         driveMonitor.tripRecordedThisRun = false;
+        idleWatch.sec = 0;
+        idleWatch.fuelL = 0;
+        idleWatch.longWarned = false;
       } else if (calSpeed > 3) {
         driveMonitor.stationarySec = 0;
       } else if (driveMonitor.hasDriven && calSpeed <= 1) {
         driveMonitor.stationarySec += dtSec;
-        if (settings.parkDelaySec > 0 && !driveMonitor.parkShownForTrip && driveMonitor.stationarySec >= settings.parkDelaySec) {
+        if (handbrakeActive && settings.brakeAutoPark && !driveMonitor.parkShownForTrip) {
+          brakeParkHoldSec += dtSec;
+          if (brakeParkHoldSec >= 0.8) {
+            driveMonitor.parkShownForTrip = true;
+            openTripSummary("brake");
+          }
+        } else if (settings.parkDelaySec > 0 && !driveMonitor.parkShownForTrip && driveMonitor.stationarySec >= settings.parkDelaySec) {
           driveMonitor.parkShownForTrip = true;
           openTripSummary("park");
         }
+      }
+
+      // Handbrake-on while driving alarm + Idle Fuel Watch
+      const isBrakeDriving = handbrakeActive && (calSpeed >= 5 || (r >= 1500 && calSpeed >= 2));
+      if (isBrakeDriving) {
+        brakeAlarmHoldSec += dtSec;
+        if (calSpeed >= 8 || brakeAlarmHoldSec >= 1.0) {
+          dom.brakeAlarmBanner.classList.add("show");
+          if (nowMs - lastBrakeBeep > 900) {
+            C.audio.playBeep(1120, 0.11, 0.12);
+            lastBrakeBeep = nowMs;
+          }
+          if (!brakeSpokenThisHold) {
+            brakeSpokenThisHold = true;
+            recordEvent("brake_drive", `ลืมปลดเบรกมือขณะขับ (${s} km/h)`);
+            if (settings.voiceMode !== "chime") {
+              C.audio.speakClusterText("แจ้งเตือน กรุณาปลดเบรกมือด้วยครับ");
+            }
+          }
+        }
+      } else {
+        brakeAlarmHoldSec = 0;
+        brakeSpokenThisHold = false;
+        dom.brakeAlarmBanner.classList.remove("show");
+      }
+
+      if (handbrakeActive && r >= 400 && calSpeed <= 1) {
+        idleWatch.sec += dtSec;
+        idleWatch.fuelL += (fuelLph / 3600) * dtSec;
+        const isIdleWarn = idleWatch.sec >= 600 || c >= settings.ectPreWarn;
+        if (idleWatch.sec >= 600 && !idleWatch.longWarned) {
+          idleWatch.longWarned = true;
+          recordEvent("idle_long", `จอดติดเครื่องเกิน 10 นาที (ใช้ ${idleWatch.fuelL.toFixed(2)}L)`);
+        }
+        dom.idleWatchPill.style.display = "inline-block";
+        dom.idleWatchPill.className = "idle-pill" + (isIdleWarn ? " warn" : "");
+        setText("idleWatchTxt", dom.idleWatchPill, `🅿 IDLE ${formatDriveTime(idleWatch.sec)} • ${idleWatch.fuelL.toFixed(2)}L`);
+      } else if (!handbrakeActive || calSpeed >= 3 || r < 250) {
+        dom.idleWatchPill.style.display = "none";
       }
 
       if (r >= 450) {
@@ -843,7 +951,8 @@
 
     setText("valSpeed", dom.valSpeed, String(s));
     dom.recessedTft.classList.toggle("speed-warn", !isSweeping && isOverSpeed);
-    const gearText = s === 0 ? "GEAR P" : (settings.gearMode === "cvt" ? "GEAR D" : (s < 35 ? "GEAR 1" : s < 70 ? "GEAR 2" : s < 115 ? "GEAR 3" : s < 165 ? "GEAR 4" : "GEAR 5"));
+    const gearTextBase = s === 0 ? "GEAR P" : (settings.gearMode === "cvt" ? "GEAR D" : (s < 35 ? "GEAR 1" : s < 70 ? "GEAR 2" : s < 115 ? "GEAR 3" : s < 165 ? "GEAR 4" : "GEAR 5"));
+    const gearText = handbrakeActive ? `${gearTextBase} • 🅿` : gearTextBase;
     setText("valGear", dom.valGear, gearText);
 
     const ectNorm = Math.min(1, Math.max(0, (curr.ect - 40) / 80));
@@ -912,6 +1021,7 @@
     setClass("ttSpeed", dom.ttSpeed, "tt-icon" + (bulbTest || isOverSpeed ? " amber-on" : ""));
     setClass("ttVolt", dom.ttVolt, "tt-icon" + (bulbTest || isLowVolt ? " red-on" : ""));
     setClass("ttService", dom.ttService, "tt-icon" + (bulbTest || svc.leftKm <= 0 ? " red-on" : (isServiceDue ? " amber-on" : "")));
+    setClass("ttBrake", dom.ttBrake, "tt-icon" + (bulbTest || handbrakeActive ? " red-on" : ""));
 
     const wantLeft = isSweeping || turnSignals.hazard || turnSignals.left;
     const wantRight = isSweeping || turnSignals.hazard || turnSignals.right;
@@ -1162,6 +1272,7 @@
   });
 
   function openModal() {
+    if (!checkSafetyGate("เมนูตั้งค่า")) return;
     dom.setBootTitle.value = settings.bootTitle;
     dom.setGearMode.value = settings.gearMode;
     dom.setShiftRpm.value = settings.shiftRpm;
@@ -1185,6 +1296,9 @@
     dom.setWarmupReady.checked = settings.warmupReady;
     dom.setAudioDuck.checked = settings.audioDuck;
     dom.setAutoIgnitionOff.checked = settings.autoIgnitionOff;
+    dom.setBrakeAutoPark.checked = settings.brakeAutoPark;
+    dom.setBrakeForgetAlert.checked = settings.brakeForgetAlert;
+    dom.setParkOnlyLock.checked = settings.parkOnlyLock;
     dom.setSwipeSwitch.checked = settings.swipeSwitch;
     dom.setSwcEnabled.checked = settings.swcEnabled;
     dom.setPersistPeak.checked = settings.persistPeak;
@@ -1241,6 +1355,9 @@
     settings.warmupReady = Boolean(dom.setWarmupReady.checked);
     settings.audioDuck = Boolean(dom.setAudioDuck.checked);
     settings.autoIgnitionOff = Boolean(dom.setAutoIgnitionOff.checked);
+    settings.brakeAutoPark = Boolean(dom.setBrakeAutoPark.checked);
+    settings.brakeForgetAlert = Boolean(dom.setBrakeForgetAlert.checked);
+    settings.parkOnlyLock = Boolean(dom.setParkOnlyLock.checked);
     settings.swipeSwitch = Boolean(dom.setSwipeSwitch.checked);
     settings.swcEnabled = Boolean(dom.setSwcEnabled.checked);
     settings.persistPeak = Boolean(dom.setPersistPeak.checked);
@@ -1417,6 +1534,8 @@
     const s = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
     resetSpeedTimer(accel0100, s);
     resetSpeedTimer(accel80120, s);
+    idleWatch.sec = 0; idleWatch.fuelL = 0; idleWatch.longWarned = false;
+    dom.idleWatchPill.style.display = "none";
     saveJson(C.TELEMETRY_KEY, telemetry);
     updateTelemetryDom();
   };
@@ -1467,6 +1586,7 @@
   const obdController = C.obd.initObd(dom, {
     isLiveObd: () => isLiveObd,
     setLiveObd: v => { isLiveObd = Boolean(v); },
+    canOpenModal: checkSafetyGate,
     onModalClosed: showCleanHud,
     onRecordEvent: recordEvent,
     onHardwareKey: handleHardwareKey,
@@ -1478,6 +1598,7 @@
       turnSignals.prevBlinkOn = false;
       syncTurnButtons();
       syncTurnPodsImmediate();
+      if (typeof decoded.handbrake === "boolean") setHandbrakeState(decoded.handbrake);
     },
     onTelemetry: data => {
       if (!data || typeof data !== "object") return;
@@ -1501,6 +1622,9 @@
         if (!prevAny && nextAny) { turnSignals.phaseStartMs = lastFrameMs; turnSignals.prevBlinkOn = false; }
         syncTurnButtons();
         syncTurnPodsImmediate();
+      }
+      if (typeof data.handbrake === "boolean") {
+        setHandbrakeState(data.handbrake);
       }
       if (!isSweeping && !isBooting) syncSlidersToTarget();
     }
