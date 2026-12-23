@@ -106,3 +106,14 @@ test("clearElement removes children without replaceChildren and resolveLiteMode 
   assert.equal(C.resolveLiteMode("auto", { isAc8227lLikely: false, isLowRam: false, webviewMajor: 120, sdkInt: 34 }, {}), false);
   assert.equal(C.resolveLiteMode("auto", null, { hasAndroidBridge: true }), true);
 });
+
+test("compareSemver and classifyReleaseRelation support upgrades, rollbacks, and prereleases", () => {
+  assert.equal(C.compareSemver("v5.3.0", "5.2.3"), 1);
+  assert.equal(C.compareSemver("v5.2.3", "5.2.3"), 0);
+  assert.equal(C.compareSemver("v5.2.2", "5.2.3"), -1);
+  assert.equal(C.compareSemver("v5.3.0-beta", "v5.3.0"), -1);
+
+  assert.equal(C.classifyReleaseRelation("v5.3.0", "5.2.3"), "newer");
+  assert.equal(C.classifyReleaseRelation("v5.2.3", "5.2.3"), "current");
+  assert.equal(C.classifyReleaseRelation("v5.2.2", "5.2.3"), "older");
+});

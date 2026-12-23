@@ -246,6 +246,8 @@
     btnClearEvents: document.getElementById("btnClearEvents"),
     btnCheckOta: document.getElementById("btnCheckOta"),
     btnInstallOta: document.getElementById("btnInstallOta"),
+    otaVersionSelect: document.getElementById("otaVersionSelect"),
+    otaVersionHint: document.getElementById("otaVersionHint"),
     otaStatusMain: document.getElementById("otaStatusMain"),
     otaStatusSub: document.getElementById("otaStatusSub"),
     btnExportJson: document.getElementById("btnExportJson"),

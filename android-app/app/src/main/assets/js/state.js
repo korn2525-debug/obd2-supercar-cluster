@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.2";
-  const APP_BUILD = 8;
+  const APP_VERSION = "5.2.3";
+  const APP_BUILD = 9;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -131,6 +131,33 @@
     while (el.firstChild) {
       el.removeChild(el.firstChild);
     }
+  }
+
+  function compareSemver(a, b) {
+    const parseParts = raw => {
+      const cleaned = String(raw || "").trim().replace(/^v/i, "");
+      const [coreStr, pre = ""] = cleaned.split("-", 2);
+      const core = coreStr.split(".").map(n => parseInt(n, 10) || 0);
+      return { core, pre };
+    };
+    const pa = parseParts(a);
+    const pb = parseParts(b);
+    const len = Math.max(pa.core.length, pb.core.length, 3);
+    for (let i = 0; i < len; i++) {
+      const da = pa.core[i] || 0;
+      const db = pb.core[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    if (!pa.pre && pb.pre) return 1;
+    if (pa.pre && !pb.pre) return -1;
+    if (pa.pre === pb.pre) return 0;
+    return pa.pre.toLowerCase() > pb.pre.toLowerCase() ? 1 : -1;
+  }
+
+  function classifyReleaseRelation(tag, curVer) {
+    const cmp = compareSemver(tag, curVer);
+    return cmp > 0 ? "newer" : (cmp < 0 ? "older" : "current");
   }
 
   function resolveLiteMode(modeVal, diagObj, runtimeEnv) {
@@ -509,6 +536,8 @@
     clamp,
     damp,
     clearElement,
+    compareSemver,
+    classifyReleaseRelation,
     resolveLiteMode,
     saveJson,
     sanitizeCanMap,

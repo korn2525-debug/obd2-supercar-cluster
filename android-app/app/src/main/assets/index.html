@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2.2 - AC8227L Anti-Flicker &amp; CSS Needles (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.2.3 - OTA Version Picker &amp; AC8227L Stable (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2.2</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.2.3</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -74,7 +74,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.2</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.3</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -496,15 +496,17 @@
       </div>
 
       <div class="tab-pane" id="stab_ota">
-        <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA via GitHub Releases)</div>
+        <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA เลือกเวอร์ชันได้ผ่าน GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.2 (Build 8)</div>
-          <div class="obd-status-sub" id="otaStatusSub">กด "ตรวจหาอัปเดต" เพื่อเช็กเวอร์ชันล่าสุดจาก GitHub Releases</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.3 (Build 9)</div>
+          <div class="obd-status-sub" id="otaStatusSub">กด "โหลดรายการเวอร์ชัน" เพื่อเลือกอัปเดตหรือย้อนรุ่นจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
-          <button type="button" class="btn btn-accent" id="btnCheckOta">🔄 ตรวจหาอัปเดตออนไลน์</button>
-          <button type="button" class="btn btn-dark" id="btnInstallOta" style="display:none;">⬇ ดาวน์โหลดและติดตั้ง APK</button>
+          <button type="button" class="btn btn-accent" id="btnCheckOta">🔄 โหลดรายการเวอร์ชัน</button>
+          <select id="otaVersionSelect" style="flex:1; min-width:170px; background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:7px; padding:6px 9px; font-size:12px; display:none;"></select>
+          <button type="button" class="btn btn-dark" id="btnInstallOta" style="display:none;">⬇ ติดตั้งเวอร์ชันที่เลือก</button>
         </div>
+        <div class="obd-status-sub" id="otaVersionHint" style="display:none;"></div>
         <div class="obd-section-title">สำรองและส่งออกข้อมูล (Backup &amp; Telemetry)</div>
         <div class="obd-row">
           <button type="button" class="btn btn-dark" id="btnExportJson">💾 Export JSON (สำรองค่า)</button>

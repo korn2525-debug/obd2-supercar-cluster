@@ -1058,6 +1058,11 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         }
 
         @JavascriptInterface
+        fun installOtaTag(tag: String) {
+            otaUpdater.downloadAndInstallTag(tag)
+        }
+
+        @JavascriptInterface
         fun setPollingMode(mode: String) {
             elmClient.setPollingMode(mode)
         }

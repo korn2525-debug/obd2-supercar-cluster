@@ -83,6 +83,14 @@ class ElmAndOtaUnitTest {
         assertEquals(0, OtaVersionUtils.compareSemver("v5.2.0", "5.2"))
         assertEquals(-1, OtaVersionUtils.compareSemver("5.1", "5.2"))
         assertEquals(1, OtaVersionUtils.compareSemver("v5.2.1", "5.2"))
+
+        assertEquals("newer", OtaVersionUtils.classifyRelation("v5.3.0", "5.2.3"))
+        assertEquals("current", OtaVersionUtils.classifyRelation("v5.2.3", "5.2.3"))
+        assertEquals("older", OtaVersionUtils.classifyRelation("v5.2.2", "5.2.3"))
+
+        assertTrue(OtaVersionUtils.isValidHttpsApkUrl("https://github.com/a/b/releases/download/v5.2.3/app.apk"))
+        assertFalse(OtaVersionUtils.isValidHttpsApkUrl("http://github.com/a/b/app.apk"))
+        assertFalse(OtaVersionUtils.isValidHttpsApkUrl("https://github.com/a/b/readme.txt"))
     }
 
     @Test

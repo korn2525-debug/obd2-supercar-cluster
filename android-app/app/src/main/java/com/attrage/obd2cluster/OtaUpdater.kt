@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -16,7 +17,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Pure-Kotlin semantic version comparator supporting optional pre-release tags. */
+/** Pure-Kotlin semantic version & OTA URL helpers (unit-testable on JVM). */
 object OtaVersionUtils {
     fun compareSemver(a: String, b: String): Int {
         val (aCore, aPre) = splitCoreAndPre(a)
@@ -32,6 +33,22 @@ object OtaVersionUtils {
         return aPre.compareTo(bPre, ignoreCase = true).coerceIn(-1, 1)
     }
 
+    fun classifyRelation(tag: String, currentVersion: String): String {
+        val cmp = compareSemver(tag, currentVersion)
+        return when {
+            cmp > 0 -> "newer"
+            cmp < 0 -> "older"
+            else -> "current"
+        }
+    }
+
+    fun isValidHttpsApkUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        return trimmed.startsWith("https://", ignoreCase = true) &&
+            trimmed.lowercase(Locale.US).contains(".apk")
+    }
+
     private fun splitCoreAndPre(raw: String): Pair<List<Int>, String> {
         val cleaned = raw.trim().removePrefix("v").removePrefix("V")
         val parts = cleaned.split('-', limit = 2)
@@ -42,24 +59,33 @@ object OtaVersionUtils {
 }
 
 /**
- * Checks GitHub Releases for newer APK versions, downloads over HTTPS into cache/ota/,
- * verifies SHA-256 asset digest when provided, and launches Android's installer via FileProvider.
+ * Fetches GitHub Releases so the user can pick any available APK version (upgrade, reinstall,
+ * or rollback), downloads over HTTPS into cache/ota/, verifies SHA-256 asset digest when
+ * provided, and launches Android's installer via FileProvider.
  */
 class OtaUpdater(
     private val activity: Activity,
     private val repo: String = "korn2525-debug/obd2-supercar-cluster",
     private val onStatus: (JSONObject) -> Unit
 ) {
+    private data class CachedRelease(
+        val tag: String,
+        val name: String,
+        val publishedAt: String,
+        val apkName: String,
+        val apkUrl: String,
+        val sizeBytes: Long,
+        val sha256: String?,
+        val prerelease: Boolean,
+        val relation: String
+    )
+
     private val busy = AtomicBoolean(false)
+    private val cacheLock = Any()
+    private val cachedReleases = LinkedHashMap<String, CachedRelease>()
 
     @Volatile
-    private var latestApkUrl: String? = null
-
-    @Volatile
-    private var latestApkSha256: String? = null
-
-    @Volatile
-    private var latestTag: String = ""
+    private var defaultTag: String = ""
 
     fun checkLatest() {
         if (!busy.compareAndSet(false, true)) return
@@ -67,9 +93,9 @@ class OtaUpdater(
             var conn: HttpURLConnection? = null
             try {
                 val curVer = currentVersionName()
-                emit("กำลังตรวจสอบอัปเดต (ปัจจุบัน v$curVer)...", "เชื่อมต่อ github.com/$repo/releases/latest", false)
+                emit("กำลังโหลดรายการเวอร์ชัน (ปัจจุบัน v$curVer)...", "เชื่อมต่อ github.com/$repo/releases", false)
 
-                conn = openHttpsConnection("https://api.github.com/repos/$repo/releases/latest", 8000, 8000).apply {
+                conn = openHttpsConnection("https://api.github.com/repos/$repo/releases?per_page=12", 8000, 8000).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
                 }
                 val code = conn.responseCode
@@ -83,47 +109,91 @@ class OtaUpdater(
                 }
 
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val rel = JSONObject(body)
-                val tag = rel.optString("tag_name", "").trim()
-                val relName = rel.optString("name", tag).trim()
-                val assets = rel.optJSONArray("assets")
+                val arr = JSONArray(body)
+                val parsed = ArrayList<CachedRelease>()
 
-                var apkUrl: String? = null
-                var apkSize = 0L
-                var apkSha: String? = null
-                if (assets != null) {
+                for (idx in 0 until arr.length()) {
+                    val rel = arr.optJSONObject(idx) ?: continue
+                    if (rel.optBoolean("draft", false)) continue
+                    val tag = rel.optString("tag_name", "").trim()
+                    if (tag.isEmpty()) continue
+                    val relName = rel.optString("name", tag).trim()
+                    val pubAt = rel.optString("published_at", "").trim()
+                    val isPre = rel.optBoolean("prerelease", false)
+                    val assets = rel.optJSONArray("assets") ?: continue
+
                     for (i in 0 until assets.length()) {
                         val a = assets.optJSONObject(i) ?: continue
                         val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            val candidateUrl = a.optString("browser_download_url", "").trim()
-                            if (candidateUrl.startsWith("https://", ignoreCase = true)) {
-                                apkUrl = candidateUrl
-                                apkSize = a.optLong("size", 0L)
-                                val dig = a.optString("digest", "").trim()
-                                apkSha = if (dig.startsWith("sha256:", ignoreCase = true)) {
-                                    dig.substring(7).lowercase(Locale.US)
-                                } else null
-                                break
-                            }
+                        val candidateUrl = a.optString("browser_download_url", "").trim()
+                        if (name.endsWith(".apk", ignoreCase = true) && OtaVersionUtils.isValidHttpsApkUrl(candidateUrl)) {
+                            val size = a.optLong("size", 0L)
+                            val dig = a.optString("digest", "").trim()
+                            val sha = if (dig.startsWith("sha256:", ignoreCase = true)) {
+                                dig.substring(7).lowercase(Locale.US)
+                            } else null
+                            parsed.add(
+                                CachedRelease(
+                                    tag = tag,
+                                    name = relName.ifEmpty { tag },
+                                    publishedAt = pubAt,
+                                    apkName = name,
+                                    apkUrl = candidateUrl,
+                                    sizeBytes = size,
+                                    sha256 = sha,
+                                    prerelease = isPre,
+                                    relation = OtaVersionUtils.classifyRelation(tag, curVer)
+                                )
+                            )
+                            break
                         }
                     }
                 }
 
-                if (OtaVersionUtils.compareSemver(tag, curVer) > 0 && apkUrl != null) {
-                    latestApkUrl = apkUrl
-                    latestApkSha256 = apkSha
-                    latestTag = tag
-                    val sizeTxt = if (apkSize > 0L) {
-                        String.format(Locale.US, " (%.1f MB)", apkSize / 1048576.0)
-                    } else ""
-                    emit("พบเวอร์ชันใหม่ $tag!", "${relName.ifEmpty { "OBD2 Supercar Cluster" }}$sizeTxt — พร้อมติดตั้ง", true)
+                val jsonList = JSONArray()
+                synchronized(cacheLock) {
+                    cachedReleases.clear()
+                    for (item in parsed) {
+                        cachedReleases[item.tag] = item
+                        jsonList.put(JSONObject().apply {
+                            put("tag", item.tag)
+                            put("name", item.name)
+                            put("publishedAt", item.publishedAt)
+                            put("apkName", item.apkName)
+                            put("sizeBytes", item.sizeBytes)
+                            put("prerelease", item.prerelease)
+                            put("relation", item.relation)
+                            put("hasSha256", !item.sha256.isNullOrBlank())
+                        })
+                    }
+                }
+
+                if (parsed.isEmpty()) {
+                    defaultTag = ""
+                    emit("ไม่พบไฟล์ .apk บน GitHub Releases", "ปัจจุบัน v$curVer", false, jsonList)
+                    return@Thread
+                }
+
+                val newest = parsed.firstOrNull { !it.prerelease } ?: parsed.first()
+                defaultTag = newest.tag
+                val newestSize = if (newest.sizeBytes > 0L) {
+                    String.format(Locale.US, " (%.1f MB)", newest.sizeBytes / 1048576.0)
+                } else ""
+
+                if (newest.relation == "newer") {
+                    emit(
+                        "พบเวอร์ชันใหม่ ${newest.tag}!",
+                        "พบทั้งหมด ${parsed.size} เวอร์ชัน — ล่าสุด ${newest.tag}$newestSize เลือกติดตั้งด้านล่างได้",
+                        true,
+                        jsonList
+                    )
                 } else {
-                    latestApkUrl = null
-                    latestApkSha256 = null
-                    latestTag = tag
-                    val sub = if (tag.isNotEmpty()) "Release ล่าสุด: $tag" else "ไม่พบเวอร์ชันที่ใหม่กว่า"
-                    emit("เป็นเวอร์ชันล่าสุดแล้ว (v$curVer)", sub, false)
+                    emit(
+                        "เป็นเวอร์ชันล่าสุดแล้ว (v$curVer)",
+                        "พบ ${parsed.size} เวอร์ชันบน GitHub — สามารถเลือกเวอร์ชันอื่นเพื่อทดสอบหรือย้อนรุ่นได้",
+                        true,
+                        jsonList
+                    )
                 }
             } catch (e: Exception) {
                 emit("ไม่สามารถเชื่อมต่อ GitHub Releases", e.message ?: "Network error", false)
@@ -135,9 +205,14 @@ class OtaUpdater(
     }
 
     fun downloadAndInstall() {
-        val url = latestApkUrl
-        if (url.isNullOrBlank() || !url.startsWith("https://", ignoreCase = true)) {
-            emit("ยังไม่มีไฟล์อัปเดต HTTPS", "กดปุ่มเช็กอัปเดตก่อนติดตั้ง", false)
+        downloadAndInstallTag(defaultTag)
+    }
+
+    fun downloadAndInstallTag(requestedTag: String) {
+        val cleanTag = requestedTag.trim().ifEmpty { defaultTag }
+        val entry = synchronized(cacheLock) { cachedReleases[cleanTag] }
+        if (entry == null || !OtaVersionUtils.isValidHttpsApkUrl(entry.apkUrl)) {
+            emit("ยังไม่ได้โหลดรายการเวอร์ชัน", "กด \"🔄 โหลดรายการเวอร์ชัน\" ก่อนเลือกติดตั้ง", false)
             return
         }
 
@@ -165,12 +240,12 @@ class OtaUpdater(
             val tmpFile = File(otaDir, "update.apk.tmp")
             val apkFile = File(otaDir, "update.apk")
             try {
-                emit("กำลังดาวน์โหลด $latestTag...", "เริ่มต้นดาวน์โหลดไฟล์ติดตั้ง (.apk)", false)
+                emit("กำลังดาวน์โหลด ${entry.tag}...", "ไฟล์ ${entry.apkName}", false)
 
-                conn = openHttpsWithRedirects(url)
+                conn = openHttpsWithRedirects(entry.apkUrl)
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    emit("ดาวน์โหลดไม่สำเร็จ (HTTP $code)", "ลองเช็กอัปเดตและดาวน์โหลดใหม่อีกครั้ง", true)
+                    emit("ดาวน์โหลดไม่สำเร็จ (HTTP $code)", "ลองโหลดรายการเวอร์ชันและดาวน์โหลดใหม่", true)
                     return@Thread
                 }
 
@@ -193,7 +268,7 @@ class OtaUpdater(
                                 if (pct >= lastPct + 5 || pct == 100) {
                                     lastPct = pct
                                     emit(
-                                        "กำลังดาวน์โหลด $latestTag ($pct%)",
+                                        "กำลังดาวน์โหลด ${entry.tag} ($pct%)",
                                         String.format(Locale.US, "%.1f / %.1f MB", downloaded / 1048576.0, totalBytes / 1048576.0),
                                         false
                                     )
@@ -204,7 +279,7 @@ class OtaUpdater(
                     }
                 }
 
-                val expectedSha = latestApkSha256
+                val expectedSha = entry.sha256
                 if (!expectedSha.isNullOrBlank()) {
                     val actualSha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
                     if (!actualSha.equals(expectedSha, ignoreCase = true)) {
@@ -221,7 +296,12 @@ class OtaUpdater(
                 }
 
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
-                emit("ดาวน์โหลดและตรวจสอบ SHA-256 ผ่าน!", "กำลังเปิดหน้าติดตั้ง Android...", true)
+                val readyMsg = if (entry.relation == "older") {
+                    "เปิดหน้าติดตั้ง ${entry.tag} (หากย้อนรุ่นไม่ได้ ให้ Export JSON แล้วลบตัวปัจจุบันก่อน)"
+                } else {
+                    "กำลังเปิดหน้าติดตั้ง ${entry.tag}..."
+                }
+                emit("ดาวน์โหลดและตรวจสอบ SHA-256 ผ่าน!", readyMsg, true)
 
                 activity.runOnUiThread {
                     try {
@@ -293,11 +373,12 @@ class OtaUpdater(
         }
     }
 
-    private fun emit(title: String, message: String, canInstall: Boolean) {
+    private fun emit(title: String, message: String, canInstall: Boolean, releases: JSONArray? = null) {
         onStatus(JSONObject().apply {
             put("title", title)
             put("message", message)
             put("canInstall", canInstall)
+            if (releases != null) put("releases", releases)
         })
     }
 }

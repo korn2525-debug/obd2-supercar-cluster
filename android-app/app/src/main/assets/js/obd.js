@@ -13,20 +13,9 @@
   let demoSniffTimer = null;
   const sniffLines = [];
   let gpsWatchId = null;
-  let otaLatestUrl = "";
+  let otaReleasesCache = [];
   let wizardStep = "idle";
   let wizardBaseFrames = [];
-
-  function compareSemver(a, b) {
-    const pa = String(a || "").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
-    const pb = String(b || "").replace(/^v/i, "").split(".").map(n => parseInt(n, 10) || 0);
-    for (let i = 0; i < 3; i++) {
-      const da = pa[i] || 0, db = pb[i] || 0;
-      if (da > db) return 1;
-      if (da < db) return -1;
-    }
-    return 0;
-  }
 
   function initObd(dom, hooks) {
     function updateObdUiState(state, mainMsg, subMsg) {
@@ -587,32 +576,119 @@
       }
     }
 
-    // OTA Check & Install
+    // OTA Version Picker & Install
+    function updateSelectedOtaHint() {
+      if (!dom.otaVersionSelect || otaReleasesCache.length === 0) return;
+      const selTag = dom.otaVersionSelect.value;
+      const item = otaReleasesCache.find(r => r.tag === selTag) || otaReleasesCache[0];
+      if (!item) return;
+      const sizeMb = item.sizeBytes > 0 ? `${(item.sizeBytes / 1048576).toFixed(1)} MB` : "";
+      const rel = item.relation || C.classifyReleaseRelation(item.tag, C.APP_VERSION);
+      const shaTxt = item.hasSha256 ? " • SHA-256 ✓" : "";
+      const dateTxt = item.publishedAt ? ` • ${String(item.publishedAt).slice(0, 10)}` : "";
+
+      if (rel === "newer") {
+        dom.btnInstallOta.textContent = `⬇ อัปเดตเป็น ${item.tag}`;
+        dom.btnInstallOta.className = "btn btn-accent";
+        if (dom.otaVersionHint) {
+          dom.otaVersionHint.textContent = `✨ เวอร์ชันใหม่กว่าปัจจุบัน (${item.apkName}${sizeMb ? " • " + sizeMb : ""}${shaTxt}${dateTxt}) — กดติดตั้งทับได้ทันที`;
+        }
+      } else if (rel === "older") {
+        dom.btnInstallOta.textContent = `⏪ ย้อนกลับเป็น ${item.tag}`;
+        dom.btnInstallOta.className = "btn btn-dark";
+        if (dom.otaVersionHint) {
+          dom.otaVersionHint.textContent = `⚠ เวอร์ชันเก่ากว่าปัจจุบัน (${item.apkName}${sizeMb ? " • " + sizeMb : ""}${shaTxt}${dateTxt}) — Android ไม่อนุญาตให้ลงทับเวอร์ชันใหม่กว่า แนะนำกด Export JSON สำรองค่าแล้วถอนตัวปัจจุบันก่อนลงรุ่นนี้`;
+        }
+      } else {
+        dom.btnInstallOta.textContent = `🔁 ติดตั้งซ้ำ ${item.tag}`;
+        dom.btnInstallOta.className = "btn btn-dark";
+        if (dom.otaVersionHint) {
+          dom.otaVersionHint.textContent = `✓ ตรงกับเวอร์ชันปัจจุบัน (${item.apkName}${sizeMb ? " • " + sizeMb : ""}${shaTxt}${dateTxt})`;
+        }
+      }
+      if (dom.otaVersionHint) dom.otaVersionHint.style.display = "block";
+      dom.btnInstallOta.style.display = "inline-block";
+    }
+
+    function renderOtaReleaseList(list) {
+      otaReleasesCache = Array.isArray(list) ? list : [];
+      if (!dom.otaVersionSelect) return;
+      C.clearElement(dom.otaVersionSelect);
+      if (otaReleasesCache.length === 0) {
+        dom.otaVersionSelect.style.display = "none";
+        if (dom.otaVersionHint) dom.otaVersionHint.style.display = "none";
+        dom.btnInstallOta.style.display = "none";
+        return;
+      }
+      otaReleasesCache.forEach(item => {
+        const opt = document.createElement("option");
+        opt.value = item.tag;
+        const rel = item.relation || C.classifyReleaseRelation(item.tag, C.APP_VERSION);
+        const badge = rel === "newer" ? "ใหม่กว่า" : (rel === "older" ? "เก่ากว่า" : "ปัจจุบัน");
+        const pre = item.prerelease ? " [Pre]" : "";
+        const sz = item.sizeBytes > 0 ? ` (${(item.sizeBytes / 1048576).toFixed(1)} MB)` : "";
+        opt.textContent = `${item.tag}${pre} — ${badge}${sz}`;
+        dom.otaVersionSelect.appendChild(opt);
+      });
+      dom.otaVersionSelect.style.display = "inline-block";
+      updateSelectedOtaHint();
+    }
+
+    if (dom.otaVersionSelect) {
+      dom.otaVersionSelect.onchange = updateSelectedOtaHint;
+    }
+
     async function checkOtaUpdate() {
-      dom.otaStatusMain.textContent = `กำลังตรวจสอบอัปเดต (ปัจจุบัน v${C.APP_VERSION})...`;
-      dom.otaStatusSub.textContent = `ตรวจสอบจาก github.com/${C.OTA_REPO}/releases/latest`;
+      dom.otaStatusMain.textContent = `กำลังโหลดรายการเวอร์ชัน (ปัจจุบัน v${C.APP_VERSION})...`;
+      dom.otaStatusSub.textContent = `เชื่อมต่อ github.com/${C.OTA_REPO}/releases`;
       dom.btnInstallOta.style.display = "none";
       if (hasAndroidObd() && typeof window.AndroidOBD.checkOtaUpdate === "function") {
         window.AndroidOBD.checkOtaUpdate();
         return;
       }
       try {
-        const res = await fetch(`https://api.github.com/repos/${C.OTA_REPO}/releases/latest`, { cache: "no-store" });
+        const res = await fetch(`https://api.github.com/repos/${C.OTA_REPO}/releases?per_page=12`, { cache: "no-store" });
         if (!res.ok) {
           dom.otaStatusMain.textContent = res.status === 404 ? `ปัจจุบัน v${C.APP_VERSION} (ยังไม่มี Release บน GitHub)` : `เช็กอัปเดตไม่สำเร็จ (HTTP ${res.status})`;
           return;
         }
-        const rel = await res.json();
-        const tag = String(rel.tag_name || "").trim();
-        const apkAsset = Array.isArray(rel.assets) ? rel.assets.find(a => String(a.name || "").endsWith(".apk")) : null;
-        if (compareSemver(tag, C.APP_VERSION) > 0 && apkAsset) {
-          otaLatestUrl = apkAsset.browser_download_url;
-          dom.otaStatusMain.textContent = `พบเวอร์ชันใหม่ ${tag}!`;
-          dom.otaStatusSub.textContent = rel.name || "พร้อมดาวน์โหลดไฟล์ .apk";
-          dom.btnInstallOta.style.display = "inline-block";
+        const arr = await res.json();
+        const parsed = [];
+        if (Array.isArray(arr)) {
+          arr.forEach(rel => {
+            if (!rel || rel.draft) return;
+            const tag = String(rel.tag_name || "").trim();
+            if (!tag) return;
+            const apkAsset = Array.isArray(rel.assets)
+              ? rel.assets.find(a => String(a.name || "").toLowerCase().endsWith(".apk") && String(a.browser_download_url || "").startsWith("https://"))
+              : null;
+            if (!apkAsset) return;
+            parsed.push({
+              tag,
+              name: String(rel.name || tag),
+              publishedAt: String(rel.published_at || ""),
+              apkName: String(apkAsset.name || ""),
+              apkUrl: String(apkAsset.browser_download_url || ""),
+              sizeBytes: Number(apkAsset.size) || 0,
+              prerelease: Boolean(rel.prerelease),
+              relation: C.classifyReleaseRelation(tag, C.APP_VERSION),
+              hasSha256: typeof apkAsset.digest === "string" && apkAsset.digest.indexOf("sha256:") === 0
+            });
+          });
+        }
+        renderOtaReleaseList(parsed);
+        if (parsed.length === 0) {
+          dom.otaStatusMain.textContent = `ไม่พบไฟล์ .apk บน GitHub Releases`;
+          dom.otaStatusSub.textContent = `เวอร์ชันปัจจุบัน: v${C.APP_VERSION}`;
+          return;
+        }
+        const newest = parsed.find(r => !r.prerelease) || parsed[0];
+        if (newest.relation === "newer") {
+          dom.otaStatusMain.textContent = `พบเวอร์ชันใหม่ ${newest.tag}!`;
+          dom.otaStatusSub.textContent = `พบทั้งหมด ${parsed.length} เวอร์ชัน — เลือกเวอร์ชันที่ต้องการติดตั้งด้านล่าง`;
         } else {
           dom.otaStatusMain.textContent = `เป็นเวอร์ชันล่าสุดแล้ว (v${C.APP_VERSION})`;
-          dom.otaStatusSub.textContent = tag ? `Release ล่าสุด: ${tag}` : "ไม่พบเวอร์ชันที่ใหม่กว่า";
+          dom.otaStatusSub.textContent = `พบ ${parsed.length} เวอร์ชันบน GitHub — เลือกเวอร์ชันอื่นเพื่อดาวน์โหลดหรือย้อนรุ่นได้`;
         }
       } catch (err) {
         dom.otaStatusMain.textContent = "ไม่สามารถเชื่อมต่อ GitHub Releases";
@@ -622,10 +698,18 @@
 
     dom.btnCheckOta.onclick = checkOtaUpdate;
     dom.btnInstallOta.onclick = () => {
-      if (hasAndroidObd() && typeof window.AndroidOBD.installLatestOta === "function") {
-        window.AndroidOBD.installLatestOta();
-      } else if (otaLatestUrl) {
-        window.open(otaLatestUrl, "_blank", "noopener,noreferrer");
+      const selTag = dom.otaVersionSelect && dom.otaVersionSelect.value ? dom.otaVersionSelect.value : "";
+      if (hasAndroidObd()) {
+        if (selTag && typeof window.AndroidOBD.installOtaTag === "function") {
+          window.AndroidOBD.installOtaTag(selTag);
+        } else if (typeof window.AndroidOBD.installLatestOta === "function") {
+          window.AndroidOBD.installLatestOta();
+        }
+        return;
+      }
+      const item = otaReleasesCache.find(r => r.tag === selTag) || otaReleasesCache[0];
+      if (item && item.apkUrl && item.apkUrl.indexOf("https://") === 0) {
+        window.open(item.apkUrl, "_blank", "noopener,noreferrer");
       }
     };
 
@@ -732,7 +816,11 @@
         if (!info || typeof info !== "object") return;
         if (info.title) dom.otaStatusMain.textContent = info.title;
         if (info.message !== undefined) dom.otaStatusSub.textContent = info.message;
-        dom.btnInstallOta.style.display = info.canInstall ? "inline-block" : "none";
+        if (Array.isArray(info.releases)) {
+          renderOtaReleaseList(info.releases);
+        } else {
+          dom.btnInstallOta.style.display = info.canInstall ? "inline-block" : "none";
+        }
       }
     };
 
