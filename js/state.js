@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.2.6";
-  const APP_BUILD = 12;
+  const APP_VERSION = "5.3.0";
+  const APP_BUILD = 13;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -106,9 +106,260 @@
 
   const DEFAULT_CRANK = {
     lastMinVolt: null,
+    crankDurationSec: null,
+    restVolt: null,
+    chargeAvgVolt: null,
+    chargeRippleVolt: null,
+    curve: [],
     lastRunAt: 0,
     status: "WAIT"
   };
+
+  const DTC_THAI_MAP = {
+    "P0100": "วงจรเซ็นเซอร์วัดอัตราไหลอากาศ (MAF)",
+    "P0105": "วงจรเซ็นเซอร์แรงดันท่อไอดี (MAP)",
+    "P0110": "เซ็นเซอร์อุณหภูมิอากาศเข้า (IAT)",
+    "P0115": "เซ็นเซอร์อุณหภูมิน้ำหล่อเย็น (ECT)",
+    "P0120": "เซ็นเซอร์ตำแหน่งลิ้นปีกผีเสื้อ (TPS)",
+    "P0130": "เซ็นเซอร์ออกซิเจน (O2 Bank 1 Sensor 1)",
+    "P0133": "เซ็นเซอร์ O2 ตอบสนองช้า",
+    "P0171": "ส่วนผสมน้ำมันบางเกินไป (System Too Lean)",
+    "P0172": "ส่วนผสมน้ำมันหนาเกินไป (System Too Rich)",
+    "P0299": "แรงดันบูสต์เทอร์โบต่ำเกินไป",
+    "P0300": "เครื่องยนต์จุดระเบิดผิดจังหวะหลายสูบ (Misfire)",
+    "P0301": "สูบที่ 1 จุดระเบิดผิดจังหวะ (Misfire Cyl 1)",
+    "P0302": "สูบที่ 2 จุดระเบิดผิดจังหวะ (Misfire Cyl 2)",
+    "P0303": "สูบที่ 3 จุดระเบิดผิดจังหวะ (Misfire Cyl 3)",
+    "P0335": "เซ็นเซอร์เพลาข้อเหวี่ยง (CKP)",
+    "P0340": "เซ็นเซอร์เพลาลูกเบี้ยว (CMP)",
+    "P0401": "ระบบ EGR ไหลเวียนไอเสียไม่พอ",
+    "P0420": "ประสิทธิภาพแคตตาไลติกต่ำกว่าเกณฑ์",
+    "P0500": "เซ็นเซอร์ความเร็วรถ (VSS)",
+    "P0505": "ระบบควบคุมรอบเดินเบาผิดปกติ (ISC)",
+    "P0562": "แรงดันไฟระบบต่ำเกินไป",
+    "P0563": "แรงดันไฟระบบสูงเกินไป",
+    "P0700": "ระบบควบคุมเกียร์อัตโนมัติ/CVT มีรหัสผิดปกติ",
+    "P0715": "เซ็นเซอร์รอบอินพุตเกียร์ (CVT)",
+    "P0720": "เซ็นเซอร์รอบเอาต์พุตเกียร์ (CVT)",
+    "P0868": "แรงดันน้ำมันเกียร์ CVT ต่ำกว่าเกณฑ์",
+    "U0001": "การสื่อสารบัส CAN ความเร็วสูงขัดข้อง",
+    "U0100": "ขาดการสื่อสารกับกล่องเครื่องยนต์ (ECM)",
+    "U0101": "ขาดการสื่อสารกับกล่องเกียร์ (TCM)"
+  };
+
+  function describeDtcThai(code) {
+    const c = String(code || "").trim().toUpperCase();
+    if (!c || c === "NONE") return "ไม่มีรหัสผิดปกติ";
+    if (DTC_THAI_MAP[c]) return DTC_THAI_MAP[c];
+    if (c.startsWith("P0")) return "รหัสระบบเครื่องยนต์/เกียร์ (มาตรฐาน OBD-II)";
+    if (c.startsWith("P1")) return "รหัสเครื่องยนต์/เกียร์เฉพาะรุ่นผู้ผลิต";
+    if (c.startsWith("C")) return "รหัสระบบช่วงล่าง / เบรก ABS";
+    if (c.startsWith("B")) return "รหัสระบบตัวถัง / ETACS";
+    if (c.startsWith("U")) return "รหัสการสื่อสารเครือข่าย CAN Bus";
+    return "รหัสผิดปกติ OBD-II";
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function evaluateBatteryAndAlternator(info, alertV) {
+    const c = info && typeof info === "object" ? info : {};
+    const th = Number.isFinite(Number(alertV)) ? Number(alertV) : 9.6;
+    const issues = [];
+    let level = "WAIT";
+
+    const hasCrank = typeof c.lastMinVolt === "number" && Number.isFinite(c.lastMinVolt);
+    const hasCharge = typeof c.chargeAvgVolt === "number" && Number.isFinite(c.chargeAvgVolt);
+
+    if (hasCrank || hasCharge) level = "GOOD";
+
+    if (hasCrank) {
+      if (c.lastMinVolt < th) {
+        level = "BAD";
+        issues.push(`ไฟตอนสตาร์ทตกต่ำกว่า ${th.toFixed(1)}V (${c.lastMinVolt.toFixed(1)}V) แบตอ่อนหรือใกล้หมดอายุ`);
+      } else if (c.lastMinVolt < th + 0.6) {
+        if (level !== "BAD") level = "WEAK";
+        issues.push(`ไฟตอนสตาร์ทเริ่มต่ำ (${c.lastMinVolt.toFixed(1)}V) ควรเฝ้าดูแบตเตอรี่`);
+      }
+    }
+    if (typeof c.restVolt === "number" && Number.isFinite(c.restVolt) && c.restVolt < 12.2) {
+      if (level !== "BAD") level = "WEAK";
+      issues.push(`ไฟตอนรถพักต่ำ (${c.restVolt.toFixed(1)}V ปกติ 12.4V ขึ้นไป)`);
+    }
+    if (hasCharge) {
+      if (c.chargeAvgVolt < 13.2 || c.chargeAvgVolt > 15.1) {
+        level = "BAD";
+        issues.push(`ไฟชาร์จไดชาร์จผิดปกติ (${c.chargeAvgVolt.toFixed(1)}V ปกติ 13.5-14.8V)`);
+      }
+    }
+    if (typeof c.chargeRippleVolt === "number" && Number.isFinite(c.chargeRippleVolt) && c.chargeRippleVolt > 0.45) {
+      if (level !== "BAD") level = "WEAK";
+      issues.push(`แรงดันชาร์จแกว่งสูง (${c.chargeRippleVolt.toFixed(2)}V ปกติไม่เกิน 0.35V)`);
+    }
+
+    const headline = level === "GOOD"
+      ? "แบตเตอรี่และไดชาร์จปกติ"
+      : (level === "WEAK" ? "ควรเฝ้าดูแบตเตอรี่/ไดชาร์จ" : (level === "BAD" ? "ควรให้ช่างตรวจเช็ก!" : "รอวัดจังหวะสตาร์ทจริง"));
+    const detail = issues.length > 0
+      ? issues.join(" • ")
+      : (level === "GOOD" ? "ทุกค่าอยู่ในช่วงปกติ" : "สตาร์ทรถขณะเสียบ OBD2 หรือกดปุ่มทดสอบจำลองสตาร์ท");
+
+    return { level, headline, detail };
+  }
+
+  function generateMechanicReportText(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const dtcList = Array.isArray(o.dtcCodes) ? o.dtcCodes : [];
+    const batt = evaluateBatteryAndAlternator(o.crankInfo, o.crankingAlertV);
+    const snap = o.live || {};
+    const lines = [
+      "=== รายงานสุขภาพรถ (OBD2 Mechanic Health Report) ===",
+      `รถ: ${o.carTitle || "MITSUBISHI ATTRAGE"}`,
+      `วันที่: ${o.generatedAt || new Date().toLocaleString("th-TH")}`,
+      `เลขไมล์ ODO: ${Number(o.odoKm || 0).toFixed(1)} km | VIN: ${o.vin || "-"}`,
+      `อาการที่พบ: ${o.symptom || "(ไม่ได้ระบุ)"}`,
+      "",
+      `[สรุปสถานะ]`,
+      `- โค้ดเครื่องยนต์ (DTC): ${dtcList.length > 0 ? dtcList.map(c => `${c} (${describeDtcThai(c)})`).join(", ") : "ไม่พบโค้ดผิดปกติ"}`,
+      `- แบตเตอรี่และไดชาร์จ: ${batt.headline} (${batt.detail})`,
+      ""
+    ];
+    if (o.freezeFrame && o.freezeFrame.dtc && o.freezeFrame.dtc !== "NONE") {
+      const ff = o.freezeFrame;
+      lines.push(`[ค่าตอนเกิดโค้ด Freeze Frame — ${ff.dtc}]`);
+      lines.push(`- ความเร็ว: ${ff.speed ?? "-"} km/h | รอบ: ${ff.rpm ?? "-"} RPM | โหลด: ${ff.load ?? "-"}% | น้ำหล่อเย็น: ${ff.ect ?? "-"}°C`);
+      lines.push("");
+    }
+    const ci = o.crankInfo || {};
+    lines.push("[แบตเตอรี่และไดชาร์จ]");
+    lines.push(`- ไฟต่ำสุดตอนสตาร์ท: ${ci.lastMinVolt != null ? ci.lastMinVolt.toFixed(1) + "V" : "--"} | เวลาสตาร์ท: ${ci.crankDurationSec != null ? ci.crankDurationSec.toFixed(1) + " วิ" : "--"}`);
+    lines.push(`- ไฟรถพัก: ${ci.restVolt != null ? ci.restVolt.toFixed(1) + "V" : "--"} | ไฟชาร์จเฉลี่ย: ${ci.chargeAvgVolt != null ? ci.chargeAvgVolt.toFixed(1) + "V" : "--"} | ความแกว่ง: ${ci.chargeRippleVolt != null ? ci.chargeRippleVolt.toFixed(2) + "V" : "--"}`);
+    lines.push("");
+    lines.push("[ค่าเซ็นเซอร์ล่าสุด]");
+    lines.push(`- ความเร็ว: ${snap.speed ?? 0} km/h | รอบเครื่อง: ${snap.rpm ?? 0} RPM | โหลด: ${snap.load ?? 0}% | คันเร่ง TPS: ${snap.tps ?? 0}%`);
+    lines.push(`- น้ำหล่อเย็น: ${snap.ect ?? 0}°C | แบตเตอรี่: ${snap.volt ?? "--"}V | STFT: ${snap.stft ?? 0}% | LTFT: ${snap.ltft ?? 0}% | MAP: ${snap.mapKpa ?? 0} kPa`);
+    lines.push(`- สร้างจากแอป OBD2 Supercar Cluster v${APP_VERSION}`);
+    return lines.join("\n");
+  }
+
+  function generateMechanicReportHtml(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const dtcList = Array.isArray(o.dtcCodes) ? o.dtcCodes : [];
+    const batt = evaluateBatteryAndAlternator(o.crankInfo, o.crankingAlertV);
+    const snap = o.live || {};
+    const ci = o.crankInfo || {};
+    const ff = o.freezeFrame || null;
+
+    const dtcRows = dtcList.length > 0
+      ? dtcList.map(c => `<tr><td><strong>${escapeHtml(c)}</strong></td><td>ยืนยันแล้ว</td><td>${escapeHtml(describeDtcThai(c))}</td></tr>`).join("")
+      : `<tr><td colspan="3" style="color:#15803d;">✓ ไม่พบโค้ดความผิดปกติ (No DTC)</td></tr>`;
+
+    const ffSection = ff && ff.dtc && ff.dtc !== "NONE"
+      ? `<h2>ค่าตอนเกิดโค้ด (Freeze Frame — ${escapeHtml(ff.dtc)})</h2>
+         <table>
+           <tr><th>รายการ</th><th>ค่าที่อ่านได้</th></tr>
+           <tr><td>ความเร็ว</td><td>${escapeHtml(ff.speed ?? "-")} กม./ชม.</td></tr>
+           <tr><td>รอบเครื่องยนต์</td><td>${escapeHtml(ff.rpm ?? "-")} รอบ/นาที</td></tr>
+           <tr><td>โหลดเครื่องยนต์</td><td>${escapeHtml(ff.load ?? "-")}%</td></tr>
+           <tr><td>น้ำหล่อเย็น</td><td>${escapeHtml(ff.ect ?? "-")} °C</td></tr>
+         </table>`
+      : "";
+
+    const fmtNum = (v, unit, d = 1) => (typeof v === "number" && Number.isFinite(v) ? `${v.toFixed(d)} ${unit}` : "--");
+    const statusColor = batt.level === "BAD" ? "#b91c1c" : (batt.level === "WEAK" ? "#b45309" : "#15803d");
+
+    return `<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>รายงานสุขภาพรถ - ${escapeHtml(o.carTitle || "OBD2 Cluster")}</title>
+<style>
+  body{font-family:"Segoe UI",Tahoma,sans-serif;background:#fff;color:#111827;max-width:780px;margin:20px auto;padding:0 18px;line-height:1.5;}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:10px;margin-bottom:14px;}
+  h1{margin:0;font-size:24px;}
+  .meta{font-size:13px;color:#374151;}
+  .right{text-align:right;font-size:13px;}
+  .symptom{background:#f3f4f6;border-left:4px solid #dc2626;padding:10px 14px;border-radius:4px;margin-bottom:14px;font-size:14px;}
+  .summary-row{display:flex;gap:12px;margin-bottom:6px;font-size:14px;}
+  .tag{font-weight:700;min-width:76px;}
+  h2{font-size:16px;color:#991b1b;border-bottom:1px solid #e5e7eb;padding-bottom:4px;margin:18px 0 8px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px;}
+  th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;}
+  th{background:#f9fafb;color:#374151;font-weight:700;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .foot{margin-top:22px;border-top:1px solid #d1d5db;padding-top:8px;font-size:11.5px;color:#6b7280;display:flex;justify-content:space-between;}
+  @media print{body{margin:0;}}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>รายงานสุขภาพรถ</h1>
+      <div class="meta">${escapeHtml(o.carTitle || "MITSUBISHI ATTRAGE")} &nbsp;|&nbsp; VIN: <strong>${escapeHtml(o.vin || "-")}</strong></div>
+    </div>
+    <div class="right">
+      <div>${escapeHtml(o.generatedAt || new Date().toLocaleString("th-TH"))}</div>
+      <div><strong>เลขไมล์ ${Number(o.odoKm || 0).toFixed(1)} กม.</strong></div>
+    </div>
+  </div>
+  <div class="symptom"><strong>อาการที่พบ:</strong> ${escapeHtml(o.symptom || "ตรวจเช็กสภาพทั่วไป")}</div>
+  <div class="summary-row"><span class="tag" style="color:${dtcList.length ? "#b91c1c" : "#15803d"};">${dtcList.length ? "ตรวจด่วน" : "ปกติ"}</span><span>โค้ดความผิดปกติ: ${dtcList.length ? escapeHtml(dtcList.join(", ")) : "ไม่พบโค้ดผิดปกติ"}</span></div>
+  <div class="summary-row"><span class="tag" style="color:${statusColor};">${batt.level === "BAD" ? "ตรวจด่วน" : (batt.level === "WEAK" ? "เฝ้าดู" : "ปกติ")}</span><span>${escapeHtml(batt.headline)} — ${escapeHtml(batt.detail)}</span></div>
+
+  <h2>โค้ดความผิดปกติ (DTC)</h2>
+  <table>
+    <tr><th>โค้ด</th><th>สถานะ</th><th>ความหมายเบื้องต้น</th></tr>
+    ${dtcRows}
+  </table>
+
+  ${ffSection}
+
+  <h2>ผลตรวจแบตเตอรี่และไดชาร์จ</h2>
+  <table>
+    <tr><th>ไฟต่ำสุดตอนสตาร์ท</th><th>เวลาสตาร์ท</th><th>ไฟตอนรถพัก</th><th>ไฟชาร์จเฉลี่ย</th><th>ความแกว่งไฟชาร์จ</th></tr>
+    <tr>
+      <td>${escapeHtml(fmtNum(ci.lastMinVolt, "V", 1))}</td>
+      <td>${escapeHtml(fmtNum(ci.crankDurationSec, "วิ", 1))}</td>
+      <td>${escapeHtml(fmtNum(ci.restVolt, "V", 1))}</td>
+      <td>${escapeHtml(fmtNum(ci.chargeAvgVolt, "V", 1))}</td>
+      <td>${escapeHtml(fmtNum(ci.chargeRippleVolt, "V", 2))}</td>
+    </tr>
+  </table>
+
+  <h2>ค่าเซ็นเซอร์ล่าสุด</h2>
+  <div class="grid2">
+    <table>
+      <tr><th>รายการ</th><th>ค่าที่อ่านได้</th></tr>
+      <tr><td>ความเร็ว</td><td>${escapeHtml(snap.speed ?? 0)} กม./ชม.</td></tr>
+      <tr><td>รอบเครื่องยนต์</td><td>${escapeHtml(snap.rpm ?? 0)} รอบ/นาที</td></tr>
+      <tr><td>โหลดเครื่องยนต์</td><td>${escapeHtml(snap.load ?? 0)} %</td></tr>
+      <tr><td>ตำแหน่งลิ้นเร่ง (TPS)</td><td>${escapeHtml(snap.tps ?? 0)} %</td></tr>
+      <tr><td>อุณหภูมิน้ำหล่อเย็น (ECT)</td><td>${escapeHtml(snap.ect ?? 0)} °C</td></tr>
+    </table>
+    <table>
+      <tr><th>รายการ</th><th>ค่าที่อ่านได้</th></tr>
+      <tr><td>แรงดันไฟแบตเตอรี่</td><td>${escapeHtml(snap.volt ?? "--")} V</td></tr>
+      <tr><td>Short-Term Fuel Trim (STFT)</td><td>${escapeHtml(snap.stft ?? 0)} %</td></tr>
+      <tr><td>Long-Term Fuel Trim (LTFT)</td><td>${escapeHtml(snap.ltft ?? 0)} %</td></tr>
+      <tr><td>แรงดันท่อไอดี (MAP)</td><td>${escapeHtml(snap.mapKpa ?? 0)} kPa</td></tr>
+      <tr><td>ระยะเช็กระยะใกล้สุด</td><td>${escapeHtml(o.nearestSvcText || "-")}</td></tr>
+    </table>
+  </div>
+
+  <div class="foot">
+    <span>สร้างจากแอป OBD2 Supercar Cluster v${APP_VERSION} ค่าอ่านผ่าน OBD2 ใช้ประกอบการตรวจเบื้องต้น ไม่แทนการวิเคราะห์ของช่าง</span>
+    <span>หน้า 1/1</span>
+  </div>
+</body>
+</html>`;
+  }
 
   const AMBIENT_PRESETS = {
     gold:    { accent: "#e2b857", soft: "#f5d061", dark: "#b8860b", glow: "rgba(226,184,87,0.48)", ring: "rgba(226,184,87,0.3)" },
@@ -429,8 +680,15 @@
 
   function loadCrankInfo() {
     const p = loadSafeObject(CRANK_KEY);
+    const numOrNull = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const rawCurve = Array.isArray(p.curve) ? p.curve.slice(0, 40).filter(pt => pt && typeof pt.v === "number") : [];
     return {
-      lastMinVolt: typeof p.lastMinVolt === "number" && Number.isFinite(p.lastMinVolt) ? p.lastMinVolt : null,
+      lastMinVolt: numOrNull(p.lastMinVolt),
+      crankDurationSec: numOrNull(p.crankDurationSec),
+      restVolt: numOrNull(p.restVolt),
+      chargeAvgVolt: numOrNull(p.chargeAvgVolt),
+      chargeRippleVolt: numOrNull(p.chargeRippleVolt),
+      curve: rawCurve,
       lastRunAt: clamp(p.lastRunAt, 0, 9999999999999, 0),
       status: (p.status === "GOOD" || p.status === "WEAK" || p.status === "BAD") ? p.status : "WAIT"
     };
@@ -653,6 +911,11 @@
     SLIDER_KEYS,
     OBD_PID_CATALOG,
     CAN_WIZARD_TARGETS,
+    DTC_THAI_MAP,
+    describeDtcThai,
+    evaluateBatteryAndAlternator,
+    generateMechanicReportText,
+    generateMechanicReportHtml,
     formatCapabilityReportText,
     clamp,
     damp,

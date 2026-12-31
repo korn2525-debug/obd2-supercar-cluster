@@ -16,6 +16,7 @@ import java.net.Socket
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -39,6 +40,7 @@ class Elm327Client(
     }
 
     private val sessionGen = AtomicLong(0L)
+    private val disconnectCount = AtomicInteger(0)
     private val pendingDtcAction = AtomicReference<String?>(null)
     private val pendingVinRequest = AtomicBoolean(false)
     private val pendingSnapshotTag = AtomicReference<String?>(null)
@@ -221,6 +223,7 @@ class Elm327Client(
                 return
             } catch (e: Exception) {
                 if (sessionGen.get() != gen) return
+                disconnectCount.incrementAndGet()
                 emitStatus(
                     "disconnected",
                     "เชื่อมต่อ $deviceLabel ไม่สำเร็จ",
@@ -280,6 +283,7 @@ class Elm327Client(
                 )
             } catch (e: Exception) {
                 if (sessionGen.get() != gen) return
+                disconnectCount.incrementAndGet()
                 emitStatus(
                     "disconnected",
                     "เชื่อมต่อ $label ไม่สำเร็จ",
@@ -333,6 +337,7 @@ class Elm327Client(
                 return
             } catch (e: Exception) {
                 if (sessionGen.get() != gen) return
+                disconnectCount.incrementAndGet()
                 emitStatus(
                     "disconnected",
                     "เชื่อมต่อ BLE $label ไม่สำเร็จ",
@@ -354,6 +359,15 @@ class Elm327Client(
     ) {
         sendCommand(input, output, "ATZ", 1600L)
         sleepInterruptibly(gen, 250L)
+        val atiRaw = sendCommand(input, output, "ATI", 700L)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(32)
+        val chipVersion = if (atiRaw.isNotEmpty() && !atiRaw.contains("?") && !atiRaw.contains("ERROR", ignoreCase = true)) {
+            atiRaw
+        } else {
+            "ELM327"
+        }
         sendCommand(input, output, "ATE0", 700L)
         sendCommand(input, output, "ATL0", 700L)
         sendCommand(input, output, "ATS0", 700L)
@@ -370,13 +384,25 @@ class Elm327Client(
             put("protocol", protocol)
         })
 
-        emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol)
+        val connectedAtMs = System.currentTimeMillis()
+        emitStatus(
+            "connected",
+            "เชื่อมต่อ $deviceLabel แล้ว",
+            "อ่านค่า OBD2 จริงเรียลไทม์",
+            protocol = protocol,
+            chip = chipVersion,
+            ecuOk = false,
+            uptimeSec = 0
+        )
 
         var cycle = 0
         var emptyCycles = 0
         var framesInWindow = 0
         var windowStartMs = System.currentTimeMillis()
         var currentHz: String
+        var latencySumMs = 0L
+        var latencySamples = 0
+        val seenPidKeys = LinkedHashSet<String>()
         val missCounts = HashMap<String, Int>()
 
         while (sessionGen.get() == gen && !Thread.currentThread().isInterrupted) {
@@ -438,7 +464,10 @@ class Elm327Client(
             }
 
             val payload = JSONObject()
+            val t0 = System.currentTimeMillis()
             parsePidInto("010C", sendCommand(input, output, "010C", 850L), payload)
+            latencySumMs += (System.currentTimeMillis() - t0).coerceIn(1L, 2000L)
+            latencySamples++
             parsePidInto("010D", sendCommand(input, output, "010D", 850L), payload)
             val gotCore = payload.has("rpm") || payload.has("speed")
             pollOptionalPid("0111", input, output, payload, missCounts)
@@ -452,6 +481,11 @@ class Elm327Client(
                 pollOptionalPid("0106", input, output, payload, missCounts)
                 pollOptionalPid("0107", input, output, payload, missCounts)
                 pollOptionalPid("010B", input, output, payload, missCounts)
+            }
+
+            val pKeys = payload.keys()
+            while (pKeys.hasNext()) {
+                seenPidKeys.add(pKeys.next())
             }
 
             val cfg = canConfig
@@ -486,9 +520,24 @@ class Elm327Client(
                 val sec = (now - windowStartMs) / 1000.0
                 val hz = framesInWindow / sec
                 currentHz = String.format(Locale.US, "%.1f", hz)
+                val avgLat = if (latencySamples > 0) (latencySumMs / latencySamples).toInt() else 0
+                val upSec = ((now - connectedAtMs) / 1000L).toInt().coerceAtLeast(0)
                 framesInWindow = 0
+                latencySumMs = 0L
+                latencySamples = 0
                 windowStartMs = now
-                emitStatus("connected", "เชื่อมต่อ $deviceLabel แล้ว", "อ่านค่า OBD2 จริงเรียลไทม์", protocol = protocol, hz = currentHz)
+                emitStatus(
+                    "connected",
+                    "เชื่อมต่อ $deviceLabel แล้ว",
+                    "อ่านค่า OBD2 จริงเรียลไทม์",
+                    protocol = protocol,
+                    hz = currentHz,
+                    chip = chipVersion,
+                    latencyMs = avgLat,
+                    pidCount = seenPidKeys.size,
+                    uptimeSec = upSec,
+                    ecuOk = gotCore || seenPidKeys.isNotEmpty()
+                )
             }
         }
     }
@@ -976,7 +1025,12 @@ class Elm327Client(
         title: String,
         message: String,
         protocol: String = "",
-        hz: String = ""
+        hz: String = "",
+        chip: String = "",
+        latencyMs: Int = -1,
+        pidCount: Int = -1,
+        uptimeSec: Int = -1,
+        ecuOk: Boolean? = null
     ) {
         val obj = JSONObject().apply {
             put("state", state)
@@ -984,6 +1038,12 @@ class Elm327Client(
             put("message", message)
             if (protocol.isNotEmpty()) put("protocol", protocol)
             if (hz.isNotEmpty()) put("hz", hz)
+            if (chip.isNotEmpty()) put("chip", chip)
+            if (latencyMs >= 0) put("latencyMs", latencyMs)
+            if (pidCount >= 0) put("pidCount", pidCount)
+            if (uptimeSec >= 0) put("uptimeSec", uptimeSec)
+            if (ecuOk != null) put("ecuOk", ecuOk)
+            put("disconnectCount", disconnectCount.get())
         }
         listener.onStatus(obj)
     }

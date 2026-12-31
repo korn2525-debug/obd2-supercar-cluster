@@ -239,8 +239,32 @@
     setSwcEnabled: document.getElementById("setSwcEnabled"),
     setPersistPeak: document.getElementById("setPersistPeak"),
     setDemoBeep: document.getElementById("setDemoBeep"),
+    crankHeadline: document.getElementById("crankHeadline"),
     crankBadge: document.getElementById("crankBadge"),
     crankMinVal: document.getElementById("crankMinVal"),
+    battCrankMin: document.getElementById("battCrankMin"),
+    battCrankSec: document.getElementById("battCrankSec"),
+    battRestV: document.getElementById("battRestV"),
+    battChargeAvg: document.getElementById("battChargeAvg"),
+    battRipple: document.getElementById("battRipple"),
+    crankChartCanvas: document.getElementById("crankChartCanvas"),
+    mechSymptomInput: document.getElementById("mechSymptomInput"),
+    mechReportStatus: document.getElementById("mechReportStatus"),
+    btnExportMechHtml: document.getElementById("btnExportMechHtml"),
+    btnShareMechText: document.getElementById("btnShareMechText"),
+    adpNodeScreen: document.getElementById("adpNodeScreen"),
+    adpNodeObd: document.getElementById("adpNodeObd"),
+    adpNodeEcu: document.getElementById("adpNodeEcu"),
+    adpLinkBt: document.getElementById("adpLinkBt"),
+    adpLinkEcu: document.getElementById("adpLinkEcu"),
+    adpChip: document.getElementById("adpChip"),
+    adpProto: document.getElementById("adpProto"),
+    adpVolt: document.getElementById("adpVolt"),
+    adpPidCnt: document.getElementById("adpPidCnt"),
+    adpLatency: document.getElementById("adpLatency"),
+    adpHz: document.getElementById("adpHz"),
+    adpUptime: document.getElementById("adpUptime"),
+    adpDrops: document.getElementById("adpDrops"),
     setCrankingAlertV: document.getElementById("setCrankingAlertV"),
     btnSimCrank: document.getElementById("btnSimCrank"),
     valVin: document.getElementById("valVin"),
@@ -464,7 +488,17 @@
   let lastFrameMs = performance.now(), lastRenderMs = 0, saveAccumSec = 0;
   let lastHotBeep = -99999, lastVoltBeep = -99999, lastSpeedBeep = -99999;
   let ignitionOffHoldSec = 0;
-  const crankMonitor = { activeDip: false, minVolt: 99, stabilizeSec: 0 };
+  const crankMonitor = {
+    activeDip: false,
+    minVolt: 99,
+    stabilizeSec: 0,
+    dipStartMs: 0,
+    lastRestVolt: null,
+    preBuf: [],
+    curve: [],
+    chargeWin: [],
+    lastAltSyncMs: 0
+  };
 
   const accel0100 = { id: "0100", startSpeed: 3, resetBelow: 1, targetSpeed: 100, rearmBelow: 1, state: "ready", startMs: 0, canRearm: false, beepFreq: 1200, elVal: dom.timer0100, elBadge: dom.timerBadge };
   const accel80120 = { id: "80120", startSpeed: 80, resetBelow: 75, targetSpeed: 120, rearmBelow: 75, state: "ready", startMs: 0, canRearm: false, beepFreq: 1350, elVal: dom.timer80120, elBadge: dom.ovtBadge };
@@ -590,8 +624,14 @@
       speed: Math.round(curr.speed),
       rpm: Math.round(curr.rpm),
       ect: Math.round(curr.ect),
+      load: Math.round(curr.load),
+      tps: Math.round(curr.tps),
+      stft: Number(fuelTrim.stft.toFixed(1)),
+      ltft: Number(fuelTrim.ltft.toFixed(1)),
+      mapKpa: Math.round(fuelTrim.mapKpa),
       volt: Number(curr.volt.toFixed(1))
     }),
+    getDiagCache: () => (typeof obdController !== "undefined" && obdController.getDiagCache ? obdController.getDiagCache() : { dtcCodes: [], freezeFrame: null }),
     isTripRecorded: () => driveMonitor.tripRecordedThisRun,
     markTripRecorded: () => { driveMonitor.tripRecordedThisRun = true; }
   });
@@ -837,24 +877,59 @@
       updateSpeedTimer(accel0100, s, nowMs);
       updateSpeedTimer(accel80120, s, nowMs);
 
-      // Cranking voltage drop detector
+      // Cranking voltage drop + Rest Voltage + Alternator charge ripple detector
+      if (r < 250 && calSpeed < 2 && vNum >= 11.8 && vNum <= 13.2 && !crankMonitor.activeDip) {
+        crankMonitor.lastRestVolt = vNum;
+        if (crankMonitor.preBuf.length >= 8) crankMonitor.preBuf.shift();
+        crankMonitor.preBuf.push({ v: Number(vNum.toFixed(2)), rpm: Math.round(r) });
+      }
+      if (r >= 600 && vNum >= 12.6) {
+        crankMonitor.chargeWin.push(vNum);
+        if (crankMonitor.chargeWin.length > 40) crankMonitor.chargeWin.shift();
+        if (crankMonitor.chargeWin.length >= 12 && (nowMs - crankMonitor.lastAltSyncMs >= 2000)) {
+          crankMonitor.lastAltSyncMs = nowMs;
+          let sum = 0, mn = 99, mx = 0;
+          for (let i = 0; i < crankMonitor.chargeWin.length; i++) {
+            const cv = crankMonitor.chargeWin[i];
+            sum += cv;
+            if (cv < mn) mn = cv;
+            if (cv > mx) mx = cv;
+          }
+          historyCtrl.updateAlternatorStats(sum / crankMonitor.chargeWin.length, mx - mn);
+        }
+      }
       if (vNum < 11.8 && r < 450 && calSpeed < 3) {
-        crankMonitor.activeDip = true;
+        if (!crankMonitor.activeDip) {
+          crankMonitor.activeDip = true;
+          crankMonitor.dipStartMs = nowMs;
+          crankMonitor.curve = crankMonitor.preBuf.slice();
+        }
         crankMonitor.stabilizeSec = 0;
         if (vNum < crankMonitor.minVolt) crankMonitor.minVolt = vNum;
+        if (crankMonitor.curve.length < 36) crankMonitor.curve.push({ v: Number(vNum.toFixed(2)), rpm: Math.round(r) });
       } else if (crankMonitor.activeDip) {
+        if (crankMonitor.curve.length < 36) crankMonitor.curve.push({ v: Number(vNum.toFixed(2)), rpm: Math.round(r) });
         if (r >= 450 && vNum >= 12.2) {
           crankMonitor.stabilizeSec += dtSec;
           if (crankMonitor.stabilizeSec >= 1.1) {
             const minRecorded = crankMonitor.minVolt;
+            const durSec = Math.max(0.2, (nowMs - crankMonitor.dipStartMs) / 1000 - 1.1);
+            const curveCopy = crankMonitor.curve.slice();
+            const restV = crankMonitor.lastRestVolt;
             crankMonitor.activeDip = false;
             crankMonitor.minVolt = 99;
             crankMonitor.stabilizeSec = 0;
-            historyCtrl.gradeCrankVoltage(minRecorded);
+            crankMonitor.curve = [];
+            historyCtrl.gradeCrankVoltage(minRecorded, {
+              crankDurationSec: durSec,
+              restVolt: restV,
+              curve: curveCopy
+            });
           }
         } else if (r < 250 && vNum >= 12.2) {
           crankMonitor.activeDip = false;
           crankMonitor.minVolt = 99;
+          crankMonitor.curve = [];
         }
       }
 
@@ -1301,11 +1376,24 @@
   });
 
   dom.btnSimCrank.onclick = () => {
-    const sampleDrop = 10.1;
-    historyCtrl.gradeCrankVoltage(sampleDrop);
+    const sampleDrop = 10.5;
+    const demoCurve = [
+      { v: 12.6, rpm: 0 }, { v: 12.6, rpm: 0 }, { v: 12.5, rpm: 0 },
+      { v: 11.4, rpm: 140 }, { v: 10.5, rpm: 190 }, { v: 10.7, rpm: 240 },
+      { v: 11.3, rpm: 360 }, { v: 12.4, rpm: 780 }, { v: 13.6, rpm: 1150 },
+      { v: 14.2, rpm: 920 }, { v: 14.3, rpm: 860 }, { v: 14.3, rpm: 850 },
+      { v: 14.2, rpm: 850 }, { v: 14.3, rpm: 850 }
+    ];
+    historyCtrl.gradeCrankVoltage(sampleDrop, {
+      crankDurationSec: 0.8,
+      restVolt: 12.6,
+      chargeAvgVolt: 14.3,
+      chargeRippleVolt: 0.06,
+      curve: demoCurve
+    });
     if (!isAuto) {
       curr.volt = sampleDrop;
-      setTimeout(() => { curr.volt = 14.2; }, 700);
+      setTimeout(() => { curr.volt = 14.3; }, 700);
     }
   };
 

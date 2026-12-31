@@ -1147,6 +1147,7 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
         fun saveTextFile(filename: String, content: String): String {
             val safeName = filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "obd-report.txt" }
             val mime = when {
+                safeName.endsWith(".html", ignoreCase = true) -> "text/html"
                 safeName.endsWith(".json", ignoreCase = true) -> "application/json"
                 safeName.endsWith(".csv", ignoreCase = true) -> "text/csv"
                 else -> "text/plain"

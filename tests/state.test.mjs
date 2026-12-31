@@ -140,7 +140,7 @@ test("formatCapabilityReportText formats OBD PIDs, CVT probe, ETACS probe, CAN I
       headlight: []
     }
   );
-  assert.ok(txt.includes("v5.2.6"));
+  assert.ok(txt.includes("v5.3.0"));
   assert.ok(txt.includes("0105: อุณหภูมิน้ำหล่อเย็น (ECT) => 86°C"));
   assert.ok(txt.includes("0149: ตำแหน่งแป้นคันเร่ง (Pedal D) => 16%"));
   assert.ok(txt.includes("2101: OK: 6101FFFF"));
@@ -148,4 +148,46 @@ test("formatCapabilityReportText formats OBD PIDs, CVT probe, ETACS probe, CAN I
   assert.ok(txt.includes("IDs: 218, 312, 424"));
   assert.ok(txt.includes("ประตูเปิด (Door): ID=424 Byte=1 Mask=08 (3/3)"));
   assert.ok(txt.includes("ไฟหน้า / ไฟหรี่ (Headlight): ไม่พบบิตที่เปลี่ยนค่า"));
+});
+
+test("evaluateBatteryAndAlternator, describeDtcThai, and Mechanic Report HTML/Text generators work safely", () => {
+  assert.equal(C.describeDtcThai("P0300"), "เครื่องยนต์จุดระเบิดผิดจังหวะหลายสูบ (Misfire)");
+  assert.ok(C.describeDtcThai("U9999").includes("CAN"));
+
+  const okEval = C.evaluateBatteryAndAlternator({
+    lastMinVolt: 10.5, restVolt: 12.6, chargeAvgVolt: 14.3, chargeRippleVolt: 0.06
+  }, 9.6);
+  assert.equal(okEval.level, "GOOD");
+
+  const badEval = C.evaluateBatteryAndAlternator({
+    lastMinVolt: 9.1, restVolt: 12.4, chargeAvgVolt: 14.1, chargeRippleVolt: 0.1
+  }, 9.6);
+  assert.equal(badEval.level, "BAD");
+
+  const html = C.generateMechanicReportHtml({
+    carTitle: "MITSUBISHI ATTRAGE",
+    vin: "MMTSTA13AEH026934",
+    odoKm: 88123.4,
+    symptom: "<script>alert(1)</script> เร่งแล้ววูบ",
+    dtcCodes: ["P0171"],
+    freezeFrame: { dtc: "P0171", speed: 80, rpm: 2400, load: 72, ect: 92 },
+    crankInfo: { lastMinVolt: 10.5, crankDurationSec: 0.8, restVolt: 12.6, chargeAvgVolt: 14.3, chargeRippleVolt: 0.06 },
+    crankingAlertV: 9.6,
+    live: { speed: 0, rpm: 690, load: 22, tps: 15, ect: 90, volt: 14.2, stft: 0.0, ltft: -1.6, mapKpa: 32 }
+  });
+  assert.ok(html.includes("รายงานสุขภาพรถ"));
+  assert.ok(html.includes("MMTSTA13AEH026934"));
+  assert.ok(html.includes("P0171"));
+  assert.ok(!html.includes("<script>alert(1)</script>"));
+  assert.ok(html.includes("&lt;script&gt;"));
+
+  const plain = C.generateMechanicReportText({
+    carTitle: "MITSUBISHI ATTRAGE",
+    vin: "MMTSTA13AEH026934",
+    odoKm: 88123.4,
+    dtcCodes: ["P0171"],
+    crankInfo: { lastMinVolt: 10.5, crankDurationSec: 0.8, restVolt: 12.6, chargeAvgVolt: 14.3, chargeRippleVolt: 0.06 }
+  });
+  assert.ok(plain.includes("P0171"));
+  assert.ok(plain.includes("10.5V"));
 });

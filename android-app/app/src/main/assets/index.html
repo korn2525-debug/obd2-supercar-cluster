@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Supercar OBD2 Cluster v5.2.6 - Active ECU Scanner (ECM/CVT/ETACS) &amp; Android Export (1024x600)</title>
+  <title>Supercar OBD2 Cluster v5.3.0 - Pro Diagnostics Pack (1024x600)</title>
   <link rel="stylesheet" href="cluster.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div class="toolbar">
     <div class="toolbar-row">
       <div class="toolbar-left">
-        <div class="title-tag">SUPERCAR CLUSTER • V5.2.6</div>
+        <div class="title-tag">SUPERCAR CLUSTER • V5.3.0</div>
         <div class="preset-swatches">
           <span class="swatch-lbl">AMBIENT:</span>
           <button type="button" class="swatch active" data-preset="gold" title="Gold" aria-label="สีทอง Gold" style="background:#e2b857;"></button>
@@ -74,7 +74,7 @@
         </svg>
         <div class="boot-title" id="bootTitleText">MITSUBISHI ATTRAGE</div>
         <div class="boot-line"></div>
-        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.2.6</div>
+        <div class="boot-sub">OBD-II SUPERCAR CLUSTER • V5.3.0</div>
       </div>
 
       <div class="clean-toast" id="cleanToast">แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก</div>
@@ -480,14 +480,36 @@
       <div class="tab-pane" id="stab_history">
         <div class="obd-status-box">
           <div class="obd-row" style="justify-content:space-between;">
-            <span class="obd-status-main">🔋 ทดสอบไฟตกตอนสตาร์ท (Cranking Test)</span>
+            <span class="obd-status-main" id="crankHeadline">🔋 แบตเตอรี่และไดชาร์จ</span>
             <span class="hist-badge" id="crankBadge">รอวัดจริง</span>
           </div>
-          <div class="obd-status-sub" id="crankMinVal">ค่าต่ำสุดขณะสตาร์ทล่าสุด: --.-V • สถานะ: รอจับสัญญาณ</div>
+          <div class="obd-status-sub" id="crankMinVal">รอจับจังหวะสตาร์ท หรือกดปุ่มทดสอบจำลองสตาร์ท</div>
+          <div class="batt-grid">
+            <div class="batt-card"><span class="batt-card-lbl">ต่ำสุดสตาร์ท</span><span class="batt-card-val" id="battCrankMin">--.-V</span><span class="batt-card-sub">ปกติ ≥10.2V</span></div>
+            <div class="batt-card"><span class="batt-card-lbl">เวลาสตาร์ท</span><span class="batt-card-val" id="battCrankSec">-- วิ</span><span class="batt-card-sub">รอบล่าสุด</span></div>
+            <div class="batt-card"><span class="batt-card-lbl">ไฟตอนรถพัก</span><span class="batt-card-val" id="battRestV">--.-V</span><span class="batt-card-sub">ปกติ ≥12.4V</span></div>
+            <div class="batt-card"><span class="batt-card-lbl">ไฟชาร์จเฉลี่ย</span><span class="batt-card-val" id="battChargeAvg">--.-V</span><span class="batt-card-sub">13.5–14.8V</span></div>
+            <div class="batt-card"><span class="batt-card-lbl">ความแกว่ง</span><span class="batt-card-val" id="battRipple">--V</span><span class="batt-card-sub">ปกติ ≤0.35V</span></div>
+          </div>
+          <div class="crank-canvas-wrap">
+            <canvas id="crankChartCanvas" width="480" height="96"></canvas>
+          </div>
           <div class="obd-row">
             <label for="setCrankingAlertV" style="font-size:11px; color:#cbd5e1;">เตือนแบตอ่อนต่ำกว่า (V):</label>
             <input type="number" id="setCrankingAlertV" min="8.5" max="11.5" step="0.1" style="max-width:80px;"/>
             <button type="button" class="btn btn-dark" id="btnSimCrank">⚡ ทดสอบจำลองสตาร์ท</button>
+          </div>
+        </div>
+
+        <div class="mech-report-box">
+          <div class="obd-row" style="justify-content:space-between;">
+            <span class="obd-section-title">🩺 รายงานสุขภาพรถให้ช่าง (Printable A4 / Share)</span>
+            <span class="obd-status-sub" id="mechReportStatus">พร้อมสร้างรายงาน</span>
+          </div>
+          <div class="obd-row">
+            <input type="text" id="mechSymptomInput" maxlength="90" placeholder="อาการที่อยากบอกช่าง เช่น เร่งแล้ววูบ / รอบเดินเบาสั่น"/>
+            <button type="button" class="btn btn-accent" id="btnExportMechHtml">🩺 บันทึก .html</button>
+            <button type="button" class="btn btn-dark" id="btnShareMechText">📤 แชร์ให้ช่าง</button>
           </div>
         </div>
 
@@ -515,7 +537,7 @@
       <div class="tab-pane" id="stab_ota">
         <div class="obd-section-title">อัปเดตซอฟต์แวร์ออนไลน์ (OTA เลือกเวอร์ชันได้ผ่าน GitHub Releases)</div>
         <div class="obd-status-box">
-          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.2.6 (Build 12)</div>
+          <div class="obd-status-main" id="otaStatusMain">เวอร์ชันปัจจุบัน: v5.3.0 (Build 13)</div>
           <div class="obd-status-sub" id="otaStatusSub">กด "โหลดรายการเวอร์ชัน" เพื่อเลือกอัปเดตหรือย้อนรุ่นจาก GitHub Releases</div>
         </div>
         <div class="obd-row">
@@ -554,6 +576,24 @@
       </div>
 
       <div class="tab-pane active" id="otab_conn">
+        <div class="adapter-diagram">
+          <div class="adapter-node ok" id="adpNodeScreen"><div class="adapter-dot">📱</div><span class="adapter-node-lbl">จอรถ</span></div>
+          <div class="adapter-link" id="adpLinkBt"></div>
+          <div class="adapter-node" id="adpNodeObd"><div class="adapter-dot">🔵</div><span class="adapter-node-lbl">OBDII</span></div>
+          <div class="adapter-link" id="adpLinkEcu"></div>
+          <div class="adapter-node" id="adpNodeEcu"><div class="adapter-dot">🚗</div><span class="adapter-node-lbl">กล่องรถ</span></div>
+        </div>
+        <div class="adapter-metrics">
+          <div class="adapter-metric"><span>ชิปหัวอ่าน</span><strong id="adpChip">--</strong></div>
+          <div class="adapter-metric"><span>โปรโตคอล</span><strong id="adpProto">--</strong></div>
+          <div class="adapter-metric"><span>ไฟที่ปลั๊ก OBD</span><strong id="adpVolt">--.-V</strong></div>
+          <div class="adapter-metric"><span>ค่าที่รถตอบ</span><strong id="adpPidCnt">0 ค่า</strong></div>
+          <div class="adapter-metric"><span>เวลาตอบคำถาม</span><strong id="adpLatency">-- ms</strong></div>
+          <div class="adapter-metric"><span>อัตราอ่าน</span><strong id="adpHz">-- ครั้ง/วิ</strong></div>
+          <div class="adapter-metric"><span>ต่ออยู่นาน</span><strong id="adpUptime">00:00</strong></div>
+          <div class="adapter-metric"><span>หลุดตั้งแต่เปิด</span><strong id="adpDrops">0 ครั้ง</strong></div>
+        </div>
+
         <div class="obd-status-box">
           <div class="obd-status-main" id="obdStatusMain">สถานะ: โหมดจำลอง (Demo / Slider)</div>
           <div class="obd-status-sub" id="obdStatusSub">พร้อมรับค่าจากแอป Android (ELM327 Bluetooth / Wi-Fi) หรือ Web Bluetooth / WebSocket</div>

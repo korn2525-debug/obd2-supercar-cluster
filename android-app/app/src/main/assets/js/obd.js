@@ -18,9 +18,35 @@
   let wizardBaseFrames = [];
   let lastCapReport = null;
   const wizardFindings = {};
+  const diagCache = { dtcCodes: [], freezeFrame: null };
 
   function initObd(dom, hooks) {
-    function updateObdUiState(state, mainMsg, subMsg) {
+    function updateAdapterDiagram(state, info) {
+      if (!dom.adpNodeObd || !dom.adpNodeEcu) return;
+      const d = info && typeof info === "object" ? info : {};
+      const isConn = state === "connected";
+      const isTrying = state === "connecting";
+      const ecuOk = Boolean(d.ecuOk) || (isConn && Number(d.pidCount) > 0);
+
+      dom.adpNodeObd.className = "adapter-node " + (isConn ? "ok" : (isTrying ? "warn" : (state === "error" ? "err" : "")));
+      dom.adpLinkBt.className = "adapter-link " + (isConn ? "ok" : (isTrying ? "warn" : ""));
+      dom.adpNodeEcu.className = "adapter-node " + (isConn ? (ecuOk ? "ok" : "warn") : "");
+      dom.adpLinkEcu.className = "adapter-link " + (isConn ? (ecuOk ? "ok" : "warn") : "");
+
+      if (d.chip && dom.adpChip) dom.adpChip.textContent = d.chip;
+      if (d.protocol && dom.adpProto) dom.adpProto.textContent = d.protocol;
+      if (typeof d.pidCount === "number" && d.pidCount >= 0 && dom.adpPidCnt) dom.adpPidCnt.textContent = `${d.pidCount} ค่า`;
+      if (typeof d.latencyMs === "number" && d.latencyMs >= 0 && dom.adpLatency) dom.adpLatency.textContent = `${d.latencyMs} ms`;
+      if (d.hz && dom.adpHz) dom.adpHz.textContent = `${d.hz} ครั้ง/วิ`;
+      if (typeof d.uptimeSec === "number" && d.uptimeSec >= 0 && dom.adpUptime) dom.adpUptime.textContent = C.formatDriveTime(d.uptimeSec);
+      if (typeof d.disconnectCount === "number" && dom.adpDrops) dom.adpDrops.textContent = `${d.disconnectCount} ครั้ง`;
+      if (!isConn && !isTrying) {
+        if (dom.adpHz) dom.adpHz.textContent = "-- ครั้ง/วิ";
+        if (dom.adpLatency) dom.adpLatency.textContent = "-- ms";
+      }
+    }
+
+    function updateObdUiState(state, mainMsg, subMsg, statusInfo) {
       if (state === "connected") {
         dom.btnObd.textContent = "🟢 OBD2: เชื่อมต่อแล้ว";
         dom.btnObd.className = "btn btn-active-obd";
@@ -40,6 +66,7 @@
       }
       if (mainMsg) dom.obdStatusMain.textContent = mainMsg;
       if (subMsg !== undefined) dom.obdStatusSub.textContent = subMsg;
+      updateAdapterDiagram(state, statusInfo);
     }
 
     function renderPairedDevices(list, isScanning = false) {
@@ -816,6 +843,9 @@
 
     window.OBD2Cluster = {
       onTelemetry(data) {
+        if (data && typeof data.volt === "number" && Number.isFinite(data.volt) && dom.adpVolt) {
+          dom.adpVolt.textContent = `${data.volt.toFixed(1)}V`;
+        }
         hooks.onTelemetry(data);
       },
       onStatus(info) {
@@ -824,7 +854,7 @@
         if (st === "connected") hooks.setLiveObd(true);
         else if (st === "disconnected" || st === "error") hooks.setLiveObd(false);
         const sub = [info.message || "", info.protocol ? `โปรโตคอล: ${info.protocol}` : "", info.hz ? `${info.hz} Hz` : ""].filter(Boolean).join(" • ");
-        updateObdUiState(st, info.title || `สถานะ: ${st}`, sub);
+        updateObdUiState(st, info.title || `สถานะ: ${st}`, sub, info);
       },
       onPairedDevices(devices) {
         try {
@@ -850,15 +880,17 @@
           return;
         }
         if (res.cleared) {
+          diagCache.dtcCodes = [];
           dom.obdDtcBox.textContent = "ส่งคำสั่งลบโค้ด DTC เรียบร้อยแล้ว";
           return;
         }
         const codes = Array.isArray(res.codes) ? res.codes : [];
+        diagCache.dtcCodes = codes.slice();
         if (codes.length > 0 && hooks.onRecordEvent) {
           hooks.onRecordEvent("dtc", `พบโค้ด DTC: ${codes.join(", ")}`);
         }
         dom.obdDtcBox.textContent = codes.length > 0
-          ? `พบโค้ดผิดปกติ (${codes.length}): ${codes.join(", ")}`
+          ? `พบโค้ดผิดปกติ (${codes.length}): ${codes.map(c => `${c} (${C.describeDtcThai(c)})`).join(", ")}`
           : "ไม่พบโค้ดผิดปกติ (No DTC)";
       },
       onVehicleInfo(info) {
@@ -879,6 +911,7 @@
           dom.obdDtcBox.textContent = res.message || "ไม่สามารถอ่าน Freeze Frame ได้";
           return;
         }
+        diagCache.freezeFrame = res;
         const parts = [`Freeze Frame DTC: ${res.dtc || "NONE"}`];
         if (typeof res.rpm === "number") parts.push(`RPM: ${Math.round(res.rpm)}`);
         if (typeof res.speed === "number") parts.push(`Speed: ${Math.round(res.speed)} km/h`);
@@ -966,7 +999,13 @@
       }
     }
 
-    return { updateObdUiState, syncGpsMonitor, closeObdModal, refreshAndroidDiagnostics };
+    return {
+      updateObdUiState,
+      syncGpsMonitor,
+      closeObdModal,
+      refreshAndroidDiagnostics,
+      getDiagCache: () => ({ dtcCodes: diagCache.dtcCodes.slice(), freezeFrame: diagCache.freezeFrame })
+    };
   }
 
   C.obd = { initObd };
