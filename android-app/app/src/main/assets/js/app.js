@@ -184,10 +184,27 @@
     avgSpeedVal: document.getElementById("avgSpeedVal"),
     serviceLabel: document.getElementById("serviceLabel"),
     serviceLeftVal: document.getElementById("serviceLeftVal"),
+    timer060: document.getElementById("timer060"),
+    badge060: document.getElementById("badge060"),
     timer0100: document.getElementById("timer0100"),
     timerBadge: document.getElementById("timerBadge"),
     timer80120: document.getElementById("timer80120"),
     ovtBadge: document.getElementById("ovtBadge"),
+    timer402m: document.getElementById("timer402m"),
+    badge402m: document.getElementById("badge402m"),
+    graphScrubInfo: document.getElementById("graphScrubInfo"),
+    clusterClockBox: document.getElementById("clusterClockBox"),
+    clusterClockTime: document.getElementById("clusterClockTime"),
+    clusterClockDate: document.getElementById("clusterClockDate"),
+    btnTileMenu: document.getElementById("btnTileMenu"),
+    hudTileMenu: document.getElementById("hudTileMenu"),
+    tileMenuModal: document.getElementById("tileMenuModal"),
+    btnCloseTileMenu: document.getElementById("btnCloseTileMenu"),
+    btnMediaPrev: document.getElementById("btnMediaPrev"),
+    btnMediaPlay: document.getElementById("btnMediaPlay"),
+    btnMediaNext: document.getElementById("btnMediaNext"),
+    tripPeriodSummary: document.getElementById("tripPeriodSummary"),
+    setFuelPricePerL: document.getElementById("setFuelPricePerL"),
     tripMaxSpd: document.getElementById("tripMaxSpd"),
     peakRpm: document.getElementById("peakRpm"),
     peakEct: document.getElementById("peakEct"),
@@ -298,6 +315,7 @@
   });
 
   const { heroLabels, heroMidTicks, shiftLeds } = C.views.initDialsAndTrack(dom);
+  if (C.views.bindGraphScrub) C.views.bindGraphScrub(dom);
 
   const hasAndroidBridge = typeof window.AndroidOBD === "object" && window.AndroidOBD !== null;
   let deviceDiag = null;
@@ -500,8 +518,52 @@
     lastAltSyncMs: 0
   };
 
+  const accel060 = { id: "060", startSpeed: 3, resetBelow: 1, targetSpeed: 60, rearmBelow: 1, state: "ready", startMs: 0, canRearm: false, beepFreq: 1120, elVal: dom.timer060, elBadge: dom.badge060 };
   const accel0100 = { id: "0100", startSpeed: 3, resetBelow: 1, targetSpeed: 100, rearmBelow: 1, state: "ready", startMs: 0, canRearm: false, beepFreq: 1200, elVal: dom.timer0100, elBadge: dom.timerBadge };
   const accel80120 = { id: "80120", startSpeed: 80, resetBelow: 75, targetSpeed: 120, rearmBelow: 75, state: "ready", startMs: 0, canRearm: false, beepFreq: 1350, elVal: dom.timer80120, elBadge: dom.ovtBadge };
+  const accel402m = { state: "ready", startMs: 0, distM: 0, canRearm: false };
+
+  function resetQuarterMileTimer(currentSpeed) {
+    accel402m.canRearm = false;
+    accel402m.distM = 0;
+    accel402m.state = currentSpeed <= 1 ? "ready" : "idle";
+    if (dom.timer402m) setText("tVal_402m", dom.timer402m, "0.00s");
+    if (dom.badge402m) {
+      setClass("tBadgeCls_402m", dom.badge402m, `timer-badge ${accel402m.state === "ready" ? "ready" : ""}`.trim());
+      setText("tBadgeTxt_402m", dom.badge402m, accel402m.state === "ready" ? "RDY" : "STOP");
+    }
+  }
+  function updateQuarterMileTimer(s, calSpeed, dtSec, nowMs) {
+    if (!dom.timer402m || !dom.badge402m) return;
+    if ((accel402m.state === "idle" || accel402m.state === "running") && s <= 1) {
+      accel402m.state = "ready"; accel402m.distM = 0;
+      setText("tVal_402m", dom.timer402m, "0.00s");
+      setClass("tBadgeCls_402m", dom.badge402m, "timer-badge ready");
+      setText("tBadgeTxt_402m", dom.badge402m, "RDY");
+    } else if (accel402m.state === "done") {
+      if (s <= 1) accel402m.canRearm = true;
+      else if (accel402m.canRearm && s >= 3) {
+        accel402m.canRearm = false; accel402m.state = "running"; accel402m.startMs = nowMs; accel402m.distM = 0;
+        setText("tVal_402m", dom.timer402m, "0.00s");
+        setClass("tBadgeCls_402m", dom.badge402m, "timer-badge running");
+        setText("tBadgeTxt_402m", dom.badge402m, "RUN");
+      }
+    } else if (accel402m.state === "ready" && s >= 3) {
+      accel402m.state = "running"; accel402m.startMs = nowMs; accel402m.distM = 0;
+      setClass("tBadgeCls_402m", dom.badge402m, "timer-badge running");
+      setText("tBadgeTxt_402m", dom.badge402m, "RUN");
+    } else if (accel402m.state === "running") {
+      accel402m.distM += (calSpeed / 3.6) * dtSec;
+      const elapsed = (nowMs - accel402m.startMs) / 1000;
+      setText("tVal_402m", dom.timer402m, `${elapsed.toFixed(2)}s`);
+      if (accel402m.distM >= 402.34) {
+        accel402m.state = "done"; accel402m.canRearm = false;
+        setClass("tBadgeCls_402m", dom.badge402m, "timer-badge done");
+        setText("tBadgeTxt_402m", dom.badge402m, "DONE");
+        C.audio.playBeep(1480, 0.2, 0.11);
+      }
+    }
+  }
 
   function setTimerBadge(tr, stateClass, label) {
     setClass(`tBadgeCls_${tr.id}`, tr.elBadge, `timer-badge ${stateClass}`.trim());
@@ -674,8 +736,9 @@
     const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
     const svc = getNearestService(telemetry);
     const isKml = settings.fuelUnit === "kml";
+    const costBaht = Math.round(tripFuel * (Number(settings.fuelPricePerL) || 36.5));
     const fuelStr = (tripDist >= 0.05 && tripFuel > 0.0001)
-      ? (isKml ? `${Math.min(99.9, tripDist / tripFuel).toFixed(1)} km/L` : `${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} L/100`)
+      ? (isKml ? `${Math.min(99.9, tripDist / tripFuel).toFixed(1)} km/L (${costBaht}฿)` : `${Math.min(99.9, (tripFuel / tripDist) * 100).toFixed(1)} L/100 (${costBaht}฿)`)
       : `--.- ${isKml ? "km/L" : "L/100"}`;
 
     const c = Math.round(curr.ect), vNum = curr.volt, v = vNum.toFixed(1);
@@ -874,8 +937,10 @@
       if (l > peaks.peakLoad) peaks.peakLoad = l;
       if (t > peaks.peakTps) peaks.peakTps = t;
 
+      updateSpeedTimer(accel060, s, nowMs);
       updateSpeedTimer(accel0100, s, nowMs);
       updateSpeedTimer(accel80120, s, nowMs);
+      updateQuarterMileTimer(s, calSpeed, dtSec, nowMs);
 
       // Cranking voltage drop + Rest Voltage + Alternator charge ripple detector
       if (r < 250 && calSpeed < 2 && vNum >= 11.8 && vNum <= 13.2 && !crankMonitor.activeDip) {
@@ -1299,12 +1364,134 @@
     if (on) {
       dom.cleanToast.textContent = "แตะหน้าจอเพื่อเปิดเมนู หรือกด Esc เพื่อออก";
       dom.cleanToast.classList.add("show");
-      updateClusterScale();
+      function refreshClockPill() {
+    if (!dom.clusterClockTime || !dom.clusterClockDate) return;
+    const ck = C.formatThaiClock(new Date());
+    setText("clkTime", dom.clusterClockTime, ck.time);
+    setText("clkDate", dom.clusterClockDate, ck.date);
+  }
+  refreshClockPill();
+  setInterval(refreshClockPill, 15000);
+
+  function openTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.add("open");
+  }
+  function closeTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.remove("open");
+  }
+  if (dom.btnTileMenu) dom.btnTileMenu.onclick = openTileMenu;
+  if (dom.hudTileMenu) dom.hudTileMenu.onclick = openTileMenu;
+  if (dom.clusterClockBox) dom.clusterClockBox.onclick = openTileMenu;
+  if (dom.btnCloseTileMenu) dom.btnCloseTileMenu.onclick = closeTileMenu;
+  if (dom.tileMenuModal) {
+    dom.tileMenuModal.addEventListener("click", e => { if (e.target === dom.tileMenuModal) closeTileMenu(); });
+    dom.tileMenuModal.querySelectorAll(".tile-btn[data-tile]").forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.tile;
+        closeTileMenu();
+        if (key === "obd" || key === "dtc") {
+          dom.btnObd.click();
+          if (key === "dtc" && dom.obdModal.classList.contains("open") && typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+            dom.btnReadDtc.click();
+          }
+        } else if (key === "battery" || key === "report") {
+          modalCtrl.openModal();
+          const histTab = dom.settingsTabs.querySelector('[data-stab="history"]');
+          if (histTab) histTab.click();
+        } else if (key === "track") {
+          applyDriveMode("track", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "graph") {
+          applyDriveMode("graph", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "maps") {
+          dom.btnSplitMaps.click();
+        } else if (key === "settings") {
+          modalCtrl.openModal();
+        }
+      };
+    });
+  }
+  const sendMedia = act => {
+    if (hasAndroidBridge && typeof window.AndroidOBD.sendMediaKey === "function") {
+      window.AndroidOBD.sendMediaKey(act);
+    } else {
+      showToastMessage(`🎵 คำสั่งเพลง: ${act.toUpperCase()} (ทำงานบนจอ Android)`);
+    }
+  };
+  if (dom.btnMediaPrev) dom.btnMediaPrev.onclick = () => sendMedia("prev");
+  if (dom.btnMediaPlay) dom.btnMediaPlay.onclick = () => sendMedia("play");
+  if (dom.btnMediaNext) dom.btnMediaNext.onclick = () => sendMedia("next");
+
+  updateClusterScale();
       showCleanHud();
       cleanToastTimer = setTimeout(() => dom.cleanToast.classList.remove("show"), 2200);
     } else {
       dom.cleanToast.classList.remove("show");
-      updateClusterScale();
+      function refreshClockPill() {
+    if (!dom.clusterClockTime || !dom.clusterClockDate) return;
+    const ck = C.formatThaiClock(new Date());
+    setText("clkTime", dom.clusterClockTime, ck.time);
+    setText("clkDate", dom.clusterClockDate, ck.date);
+  }
+  refreshClockPill();
+  setInterval(refreshClockPill, 15000);
+
+  function openTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.add("open");
+  }
+  function closeTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.remove("open");
+  }
+  if (dom.btnTileMenu) dom.btnTileMenu.onclick = openTileMenu;
+  if (dom.hudTileMenu) dom.hudTileMenu.onclick = openTileMenu;
+  if (dom.clusterClockBox) dom.clusterClockBox.onclick = openTileMenu;
+  if (dom.btnCloseTileMenu) dom.btnCloseTileMenu.onclick = closeTileMenu;
+  if (dom.tileMenuModal) {
+    dom.tileMenuModal.addEventListener("click", e => { if (e.target === dom.tileMenuModal) closeTileMenu(); });
+    dom.tileMenuModal.querySelectorAll(".tile-btn[data-tile]").forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.tile;
+        closeTileMenu();
+        if (key === "obd" || key === "dtc") {
+          dom.btnObd.click();
+          if (key === "dtc" && dom.obdModal.classList.contains("open") && typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+            dom.btnReadDtc.click();
+          }
+        } else if (key === "battery" || key === "report") {
+          modalCtrl.openModal();
+          const histTab = dom.settingsTabs.querySelector('[data-stab="history"]');
+          if (histTab) histTab.click();
+        } else if (key === "track") {
+          applyDriveMode("track", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "graph") {
+          applyDriveMode("graph", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "maps") {
+          dom.btnSplitMaps.click();
+        } else if (key === "settings") {
+          modalCtrl.openModal();
+        }
+      };
+    });
+  }
+  const sendMedia = act => {
+    if (hasAndroidBridge && typeof window.AndroidOBD.sendMediaKey === "function") {
+      window.AndroidOBD.sendMediaKey(act);
+    } else {
+      showToastMessage(`🎵 คำสั่งเพลง: ${act.toUpperCase()} (ทำงานบนจอ Android)`);
+    }
+  };
+  if (dom.btnMediaPrev) dom.btnMediaPrev.onclick = () => sendMedia("prev");
+  if (dom.btnMediaPlay) dom.btnMediaPlay.onclick = () => sendMedia("play");
+  if (dom.btnMediaNext) dom.btnMediaNext.onclick = () => sendMedia("next");
+
+  updateClusterScale();
       dom.cleanHud.classList.remove("visible");
     }
   }
@@ -1419,6 +1606,7 @@
     if (e.key === "Escape") {
       setCleanMode(false);
       dom.modal.classList.remove("open");
+      if (dom.tileMenuModal) dom.tileMenuModal.classList.remove("open");
       obdController.closeObdModal();
       closeTripSummary();
       return;
@@ -1483,8 +1671,10 @@
     if (telemetry.activeTrip === "A") { telemetry.tripA = 0; telemetry.fuelA = 0; telemetry.driveSecA = 0; }
     else { telemetry.tripB = 0; telemetry.fuelB = 0; telemetry.driveSecB = 0; }
     const s = Math.round(curr.speed * (1 + settings.speedCalPct / 100));
+    resetSpeedTimer(accel060, s);
     resetSpeedTimer(accel0100, s);
     resetSpeedTimer(accel80120, s);
+    resetQuarterMileTimer(s);
     idleWatch.sec = 0; idleWatch.fuelL = 0; idleWatch.longWarned = false;
     dom.idleWatchPill.style.display = "none";
     saveJson(C.TELEMETRY_KEY, telemetry);
@@ -1580,6 +1770,67 @@
       if (!isSweeping && !isBooting && !isLiteActive) syncSlidersToTarget();
     }
   });
+
+  function refreshClockPill() {
+    if (!dom.clusterClockTime || !dom.clusterClockDate) return;
+    const ck = C.formatThaiClock(new Date());
+    setText("clkTime", dom.clusterClockTime, ck.time);
+    setText("clkDate", dom.clusterClockDate, ck.date);
+  }
+  refreshClockPill();
+  setInterval(refreshClockPill, 15000);
+
+  function openTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.add("open");
+  }
+  function closeTileMenu() {
+    if (!dom.tileMenuModal) return;
+    dom.tileMenuModal.classList.remove("open");
+  }
+  if (dom.btnTileMenu) dom.btnTileMenu.onclick = openTileMenu;
+  if (dom.hudTileMenu) dom.hudTileMenu.onclick = openTileMenu;
+  if (dom.clusterClockBox) dom.clusterClockBox.onclick = openTileMenu;
+  if (dom.btnCloseTileMenu) dom.btnCloseTileMenu.onclick = closeTileMenu;
+  if (dom.tileMenuModal) {
+    dom.tileMenuModal.addEventListener("click", e => { if (e.target === dom.tileMenuModal) closeTileMenu(); });
+    dom.tileMenuModal.querySelectorAll(".tile-btn[data-tile]").forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.tile;
+        closeTileMenu();
+        if (key === "obd" || key === "dtc") {
+          dom.btnObd.click();
+          if (key === "dtc" && dom.obdModal.classList.contains("open") && typeof window.AndroidOBD === "object" && window.AndroidOBD) {
+            dom.btnReadDtc.click();
+          }
+        } else if (key === "battery" || key === "report") {
+          modalCtrl.openModal();
+          const histTab = dom.settingsTabs.querySelector('[data-stab="history"]');
+          if (histTab) histTab.click();
+        } else if (key === "track") {
+          applyDriveMode("track", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "graph") {
+          applyDriveMode("graph", true);
+          saveJson(C.SETTINGS_KEY, settings);
+        } else if (key === "maps") {
+          dom.btnSplitMaps.click();
+        } else if (key === "settings") {
+          modalCtrl.openModal();
+        }
+      };
+    });
+  }
+  const sendMedia = act => {
+    if (hasAndroidBridge && typeof window.AndroidOBD.sendMediaKey === "function") {
+      window.AndroidOBD.sendMediaKey(act);
+    } else {
+      showToastMessage(`🎵 คำสั่งเพลง: ${act.toUpperCase()} (ทำงานบนจอ Android)`);
+    }
+  };
+  if (dom.btnMediaPrev) dom.btnMediaPrev.onclick = () => sendMedia("prev");
+  if (dom.btnMediaPlay) dom.btnMediaPlay.onclick = () => sendMedia("play");
+  if (dom.btnMediaNext) dom.btnMediaNext.onclick = () => sendMedia("next");
 
   updateClusterScale();
   evaluateAutoNight();

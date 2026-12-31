@@ -140,7 +140,7 @@ test("formatCapabilityReportText formats OBD PIDs, CVT probe, ETACS probe, CAN I
       headlight: []
     }
   );
-  assert.ok(txt.includes("v5.3.0"));
+  assert.ok(txt.includes(`v${C.APP_VERSION}`));
   assert.ok(txt.includes("0105: อุณหภูมิน้ำหล่อเย็น (ECT) => 86°C"));
   assert.ok(txt.includes("0149: ตำแหน่งแป้นคันเร่ง (Pedal D) => 16%"));
   assert.ok(txt.includes("2101: OK: 6101FFFF"));
@@ -190,4 +190,23 @@ test("evaluateBatteryAndAlternator, describeDtcThai, and Mechanic Report HTML/Te
   });
   assert.ok(plain.includes("P0171"));
   assert.ok(plain.includes("10.5V"));
+});
+
+test("computeTripPeriodStats and formatThaiClock compute 7d/30d Baht fuel & BE date", () => {
+  const now = 1798677220000;
+  const hist = [
+    { ts: now - 2 * 86400000, distKm: 12.5, driveSec: 900, fuelL: 1.0, costBaht: 36.5 },
+    { ts: now - 15 * 86400000, distKm: 30.0, driveSec: 1800, fuelL: 2.2, costBaht: 80.3 },
+    { ts: now - 45 * 86400000, distKm: 50.0, driveSec: 3600, fuelL: 4.0, costBaht: 146.0 }
+  ];
+  const st = C.computeTripPeriodStats(hist, now);
+  assert.equal(st.days7.trips, 1);
+  assert.equal(st.days7.distKm, 12.5);
+  assert.equal(st.days7.costBaht, 36.5);
+  assert.equal(st.days30.trips, 2);
+  assert.equal(st.days30.distKm, 42.5);
+
+  const ck = C.formatThaiClock(new Date(2026, 11, 31, 7, 45));
+  assert.equal(ck.time, "07:45");
+  assert.equal(ck.date, "31 ธ.ค. 69");
 });

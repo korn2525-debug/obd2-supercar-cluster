@@ -77,6 +77,7 @@
       dom.setUseSystemOverlay.checked = C.settings.useSystemOverlay;
       dom.setEngineCc.value = C.settings.engineCc;
       dom.setFuelUnit.value = C.settings.fuelUnit;
+      if (dom.setFuelPricePerL) dom.setFuelPricePerL.value = String(C.settings.fuelPricePerL);
       dom.setSpeedCalPct.value = C.settings.speedCalPct;
       dom.setOdoKm.value = C.telemetry.odoKm.toFixed(1);
       dom.setPollingMode.value = C.settings.pollingMode;
@@ -137,6 +138,7 @@
 
       s.engineCc = C.clamp(dom.setEngineCc.value, 600, 6000, C.DEFAULT_SETTINGS.engineCc);
       s.fuelUnit = dom.setFuelUnit.value === "l100" ? "l100" : "kml";
+      if (dom.setFuelPricePerL) s.fuelPricePerL = C.clamp(dom.setFuelPricePerL.value, 10, 120, C.DEFAULT_SETTINGS.fuelPricePerL);
       s.speedCalPct = C.clamp(dom.setSpeedCalPct.value, -15, 15, 0);
       const pm = dom.setPollingMode.value;
       s.pollingMode = (pm === "fast" || pm === "eco") ? pm : "normal";

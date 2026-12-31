@@ -1308,6 +1308,22 @@ class MainActivity : AppCompatActivity(), Elm327Client.Listener, TextToSpeech.On
                 }
             }
         }
+
+        @JavascriptInterface
+        fun sendMediaKey(action: String) {
+            val am = audioManager ?: return
+            val code = when (action.lowercase(Locale.US)) {
+                "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            try {
+                val now = android.os.SystemClock.uptimeMillis()
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     companion object {

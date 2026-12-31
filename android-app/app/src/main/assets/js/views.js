@@ -88,7 +88,24 @@
   const MAX_SAMPLES = 300;
   const graphHistory = [];
   let lastSampleMs = 0;
+  let scrubIdx = -1;
   const enabledSeries = { rpm: true, ect: true, volt: true, load: true, stft: true };
+
+  function bindGraphScrub(dom) {
+    const canvas = dom.diagCanvas;
+    if (!canvas || canvas.dataset.scrubBound) return;
+    canvas.dataset.scrubBound = "1";
+    const pickIdx = clientX => {
+      if (graphHistory.length < 2) { scrubIdx = -1; return; }
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      scrubIdx = Math.min(graphHistory.length - 1, Math.max(0, Math.round(ratio * (graphHistory.length - 1))));
+    };
+    canvas.addEventListener("pointerdown", e => pickIdx(e.clientX));
+    canvas.addEventListener("pointermove", e => { if (e.buttons > 0 || e.pointerType === "mouse") pickIdx(e.clientX); });
+    canvas.addEventListener("pointerleave", () => { scrubIdx = -1; });
+  }
 
   function pushGraphSample(nowMs, r, s, c, vNum, l, t, stft = 0, ltft = 0, mapKpa = 32) {
     if (nowMs - lastSampleMs < 200) return false;
@@ -156,13 +173,41 @@
       for (let i = 0; i < len; i++) {
         const val = graphHistory[i][sp.key];
         const norm = Math.min(1, Math.max(0, (val - sp.min) / (sp.max - sp.min)));
-        const x = (i / (MAX_SAMPLES - 1)) * w;
+        const x = len <= 1 ? 0 : (i / (len - 1)) * w;
         const y = h - 10 - norm * (h - 20);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     });
+
+    const len = graphHistory.length;
+    if (scrubIdx >= 0 && scrubIdx < len) {
+      const pt = graphHistory[scrubIdx];
+      const sx = len <= 1 ? 0 : (scrubIdx / (len - 1)) * w;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (dom.graphScrubInfo) {
+        const tStr = new Date(pt.ts).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        dom.graphScrubInfo.textContent = `📌 [${tStr}] ${pt.speed} km/h • ${pt.rpm} RPM • ${pt.ect}°C • ${pt.volt.toFixed(1)}V • Load ${pt.load}%`;
+      }
+    } else if (dom.graphScrubInfo) {
+      let minSpd = 999, maxSpd = 0, maxRpm = 0, maxEct = 0;
+      for (let i = 0; i < len; i++) {
+        const p = graphHistory[i];
+        if (p.speed < minSpd) minSpd = p.speed;
+        if (p.speed > maxSpd) maxSpd = p.speed;
+        if (p.rpm > maxRpm) maxRpm = p.rpm;
+        if (p.ect > maxEct) maxEct = p.ect;
+      }
+      dom.graphScrubInfo.textContent = `จิ้มบนกราฟเพื่อดูย้อนหลัง • สูงสุด ${maxSpd} km/h • ${maxRpm} RPM • ${maxEct}°C (ต่ำสุด ${minSpd} km/h)`;
+    }
   }
 
   function exportGraphCsv() {
@@ -225,6 +270,7 @@
 
   C.views = {
     initDialsAndTrack,
+    bindGraphScrub,
     pushGraphSample,
     renderGraphView,
     exportGraphCsv,

@@ -135,13 +135,20 @@
       );
       drawCrankChart(ci.curve, th);
 
+      const period = C.computeTripPeriodStats(C.tripHistory, Date.now());
+      if (dom.tripPeriodSummary) {
+        dom.tripPeriodSummary.textContent =
+          `7 วันล่าสุด: ${period.days7.trips} ทริป • ${period.days7.distKm.toFixed(1)} กม. • ${Math.round(period.days7.costBaht)} บาท | 30 วัน: ${period.days30.trips} ทริป • ${period.days30.distKm.toFixed(1)} กม. • ${Math.round(period.days30.costBaht)} บาท`;
+      }
+
       C.clearElement(dom.tripHistoryList);
       if (C.tripHistory.length === 0) {
         appendHistRow(dom.tripHistoryList, "ยังไม่มีประวัติทริป (จะบันทึกอัตโนมัติเมื่อจอดหรือดับเครื่อง)");
       } else {
         C.tripHistory.forEach(item => {
           const dStr = new Date(item.ts).toLocaleString("th-TH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-          const left = `${dStr} • ${Number(item.distKm || 0).toFixed(2)} km • ${C.formatDriveTime(item.driveSec || 0)}`;
+          const bahtTxt = typeof item.costBaht === "number" && item.costBaht > 0 ? ` • ${Math.round(item.costBaht)}฿` : "";
+          const left = `${dStr} • ${Number(item.distKm || 0).toFixed(2)} km • ${C.formatDriveTime(item.driveSec || 0)}${bahtTxt}`;
           const right = `${item.fuelStr || "--"} | ${Math.round(item.maxEct || 0)}°C`;
           appendHistRow(dom.tripHistoryList, left, right);
         });
@@ -183,10 +190,12 @@
       if (reason === "manual" || hooks.isTripRecorded()) return false;
       const isA = C.telemetry.activeTrip === "A";
       const tripDist = isA ? C.telemetry.tripA : C.telemetry.tripB;
+      const tripFuel = isA ? C.telemetry.fuelA : C.telemetry.fuelB;
       const driveSec = isA ? C.telemetry.driveSecA : C.telemetry.driveSecB;
       if (tripDist < 0.02 && driveSec < 5) return false;
       hooks.markTripRecorded();
       const avgSpeed = driveSec > 0 ? (tripDist / (driveSec / 3600)) : 0;
+      const costBaht = tripFuel * (Number(C.settings.fuelPricePerL) || 36.5);
       C.tripHistory.unshift({
         ts: Date.now(),
         reason,
@@ -196,6 +205,8 @@
         maxSpeed: C.peaks.maxSpeed,
         maxEct: C.peaks.peakEct,
         minVolt: Number(C.peaks.minVolt.toFixed(1)),
+        fuelL: Number(tripFuel.toFixed(3)),
+        costBaht: Number(costBaht.toFixed(1)),
         fuelStr: rep.fuelStr
       });
       if (C.tripHistory.length > 20) C.tripHistory.length = 20;

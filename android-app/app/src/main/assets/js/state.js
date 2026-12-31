@@ -1,6 +1,6 @@
 (function () {
-  const APP_VERSION = "5.3.0";
-  const APP_BUILD = 13;
+  const APP_VERSION = "5.3.1";
+  const APP_BUILD = 14;
   const OTA_REPO = "korn2525-debug/obd2-supercar-cluster";
 
   const SETTINGS_KEY = "obd2_supercar_settings_v3";
@@ -55,6 +55,7 @@
     voltAlert: 11.8,
     engineCc: 1193,
     fuelUnit: "kml",
+    fuelPricePerL: 36.5,
     speedCalPct: 0,
     pollingMode: "normal",
     useGpsCompare: false,
@@ -608,6 +609,7 @@
       voltAlert: clamp(p.voltAlert, 10.5, 13.5, DEFAULT_SETTINGS.voltAlert),
       engineCc: clamp(p.engineCc, 600, 6000, DEFAULT_SETTINGS.engineCc),
       fuelUnit: p.fuelUnit === "l100" ? "l100" : "kml",
+      fuelPricePerL: clamp(p.fuelPricePerL, 10, 120, DEFAULT_SETTINGS.fuelPricePerL),
       speedCalPct: clamp(p.speedCalPct, -15, 15, DEFAULT_SETTINGS.speedCalPct),
       pollingMode: pm,
       useGpsCompare: typeof p.useGpsCompare === "boolean" ? p.useGpsCompare : DEFAULT_SETTINGS.useGpsCompare,
@@ -711,6 +713,39 @@
     return { key: bestKey, label: bestLabel, leftKm: bestLeft === Infinity ? 10000 : bestLeft };
   }
 
+  function computeTripPeriodStats(historyList, nowMs) {
+    const list = Array.isArray(historyList) ? historyList : [];
+    const cur = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const day7 = cur - 7 * 86400000;
+    const day30 = cur - 30 * 86400000;
+    const s7 = { trips: 0, distKm: 0, driveSec: 0, fuelL: 0, costBaht: 0 };
+    const s30 = { trips: 0, distKm: 0, driveSec: 0, fuelL: 0, costBaht: 0 };
+    list.forEach(item => {
+      if (!item || typeof item !== "object") return;
+      const ts = Number(item.ts) || 0;
+      const d = Math.max(0, Number(item.distKm) || 0);
+      const sec = Math.max(0, Number(item.driveSec) || 0);
+      const fl = Math.max(0, Number(item.fuelL) || 0);
+      const cb = Math.max(0, Number(item.costBaht) || 0);
+      if (ts >= day30) {
+        s30.trips++; s30.distKm += d; s30.driveSec += sec; s30.fuelL += fl; s30.costBaht += cb;
+      }
+      if (ts >= day7) {
+        s7.trips++; s7.distKm += d; s7.driveSec += sec; s7.fuelL += fl; s7.costBaht += cb;
+      }
+    });
+    return { days7: s7, days30: s30 };
+  }
+
+  function formatThaiClock(dateObj) {
+    const d = dateObj instanceof Date ? dateObj : new Date();
+    const pad = n => String(n).padStart(2, "0");
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+    const beYear = (d.getFullYear() + 543) % 100;
+    const date = `${d.getDate()} ${months[d.getMonth()]} ${pad(beYear)}`;
+    return { time, date };
+  }
   function formatDriveTime(sec) {
     const total = Math.max(0, Math.floor(sec));
     const h = Math.floor(total / 3600);
@@ -930,6 +965,8 @@
     loadPeaks,
     loadCrankInfo,
     getNearestService,
+    computeTripPeriodStats,
+    formatThaiClock,
     formatDriveTime,
     estimateFuelLph,
     parseElmPidResponse,
